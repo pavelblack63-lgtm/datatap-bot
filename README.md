@@ -1,50 +1,132 @@
-# DataTap — Telegram Clicker Game
+# DataTap 2.0
 
-Telegram-бот в жанре tap-to-earn с дата-центром тематикой. Аналог Hamster Kombat.
+Игровая платформа в жанре tap-to-earn: **Telegram Mini App + FastAPI Backend + aiogram-бот + Admin Panel**.
 
-## 🚀 Быстрый старт
+Документы:
 
-### 1. Клонирование и настройка
+| Документ | Содержание |
+|---|---|
+| [`docs/CURRENT_STATE_AUDIT.md`](docs/CURRENT_STATE_AUDIT.md) | Аудит исходного состояния репозитория |
+| [`docs/PLAN.md`](docs/PLAN.md) | План по этапам и зафиксированные экономические параметры |
+| [`docs/PROGRESS.md`](docs/PROGRESS.md) | Ход работы: реализовано, исправлено, тесты, проблемы |
+
+## Структура
+
+```
+datatap-bot/
+├── backend/          # FastAPI, SQLAlchemy 2 async, Alembic, игровые движки
+│   ├── app/
+│   │   ├── core/         # настройки, безопасность, ошибки, логирование,
+│   │   │                 # rate limit, HMAC initData и токены
+│   │   ├── database/     # модели (17 таблиц), сессии
+│   │   ├── services/     # Economy, Tap, Energy, Passive, Upgrade,
+│   │   │                 # Referral, Daily, Task, Combo, User, Auth,
+│   │   │                 # Anti-Cheat
+│   │   ├── api/          # Pydantic-схемы, роутеры, ошибки, middleware
+│   │   └── main.py       # фабрика приложения (uvicorn app.main:app)
+│   ├── alembic/          # миграции
+│   └── tests/            # 295 тестов, включая финансовые сценарии и API
+├── frontend/         # React + TypeScript + Vite (Telegram Mini App)
+├── admin/            # Админ-панель
+├── scripts/          # migrate, test, backup, restore, healthcheck, secrets
+└── docs/             # аудит, план, прогресс
+```
+
+## Принципы
+
+1. **Баланс меняется только через Economy Engine** — атомарно, с записью в
+   ledger `economy_transactions`, с `idempotency_key` и `SELECT ... FOR UPDATE`.
+2. **Клиент присылает намерение, сервер считает результат.** Награда,
+   допустимые нажатия и лимиты определяются на сервере.
+3. **Деньги — только целые минимальные единицы DATS** (`DATS_SCALE = 100`),
+   без `float`.
+4. **Серверное время** — клиентское время никогда не источник истины.
+5. **Секреты не в Git** — `.env` в `.gitignore`, в репозитории только
+   `.env.example` без реальных значений.
+
+## Быстрый старт (локальная разработка)
+
+### 1. PostgreSQL
+
+Нужна БД (например, локальный PostgreSQL 14+):
+
 ```bash
-git clone <repo-url>
-cd datatap-bot
+createuser datatap -P          # пароль например datatap_local_pw
+createdb datatap_test -O datatap
+createdb datatap_dev  -O datatap
+```
+
+### 2. Настройки и секреты
+
+```bash
 cp .env.example .env
+python3 scripts/generate_secrets.py   # вставьте SECRET_KEY и REFRESH_TOKEN_SALT в .env
 ```
 
-### 2. Настройка .env
-Отредактируйте `.env`:
-- `BOT_TOKEN` — получите у @BotFather
-- `SECRET_KEY` — сгенерируйте случайную строку (32+ символа)
+> Токен бота из старого `.env.example` скомпрометирован — его нельзя
+> использовать. Отзовите его через @BotFather и выпишите новый в `.env`.
 
-### 3. Запуск через Docker
+### 3. Зависимости и окружение
+
 ```bash
-docker-compose up --build
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
 ```
 
-### 4. Запуск без Docker
+### 4. Миграции и тесты
+
 ```bash
-python -m venv .venv
-.venv\Scripts\activate  # Windows
-# source .venv/bin/activate  # Linux/Mac
-pip install -e .
-python -m src.main
+scripts/migrate.sh      # alembic upgrade head
+scripts/test.sh         # pytest (требуется запущенный PostgreSQL)
+scripts/healthcheck.sh  # проверка БД / Alembic / Redis / HTTP
 ```
 
-## 🎮 Команды бота
+### 5. Запуск backend
 
-- `/start` — начать игру, получить реферальную ссылку
-- `/profile` — профиль игрока
-- `/upgrades` — магазин улучшений
-- `/referrals` — реферальная программа
-- `💻 Тап` — клик для заработка
+```bash
+cd backend
+../.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+# health-check:  curl -s localhost:8000/health
+# OpenAPI:       http://localhost:8000/docs
+```
 
-## 🏗️ Архитектура
+## REST API
 
-- **aiogram 3.x** — асинхронный фреймворк бота
-- **SQLAlchemy 2.x (async)** — работа с PostgreSQL
-- **Redis** — кеширование, rate-limit, восстановление энергии
-- **pydantic-settings** — конфигурация через .env
+Базовый префикс — `/api/v1` (см. `API_V1_PREFIX`), полная спецификация —
+`/openapi.json` и интерактивная документация `/docs`.
 
-## 📝 Лицензия
+| Группа | Маршруты |
+|---|---|
+| auth | `POST /auth/telegram`, `POST /auth/refresh`, `POST /auth/revoke`, `GET /auth/me` |
+| game | `GET /game/state`, `POST /game/tap` |
+| shop | `GET /upgrades`, `POST /upgrades/{code}/purchase` |
+| tasks | `GET /tasks`, `POST /tasks/{code}/claim` |
+| daily | `GET /daily`, `POST /daily/claim` |
+| combo | `POST /combo/claim` |
+| referral | `GET /referral`, `POST /referral/link` |
+| system | `GET /health` |
 
-MIT
+Авторизация: `Authorization: Bearer <access>`; access выдаётся на 15 минут,
+обновляется через `POST /auth/refresh` (ротация refresh-токена).
+
+Любая ошибка — единый конверт:
+
+```json
+{"error": {"code": "insufficient_balance", "message": "Недостаточно средств"}}
+```
+
+Лимиты: размер тела запроса (`MAX_REQUEST_BODY_BYTES`), скользящее окно
+запросов с IP (`RATE_LIMIT_API_PER_MINUTE`), попытки входа
+(`RATE_LIMIT_AUTH_PER_MINUTE`) и нажатия на игрока
+(`RATE_LIMIT_TAPS_PER_MINUTE`). Превышение — `429` с `Retry-After`.
+
+## Экономические константы
+
+Параметры экономики заданы в `backend/app/core/config.py` и зафиксированы в
+[`docs/PLAN.md`](docs/PLAN.md). Их изменение допускается только с записью
+причины в `docs/PROGRESS.md`.
+
+## Статус разработки
+
+Этапы описаны в [`docs/PLAN.md`](docs/PLAN.md); текущий прогресс — в
+[`docs/PROGRESS.md`](docs/PROGRESS.md).

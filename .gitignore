@@ -1,6 +1,46 @@
-```
+# --- Python ---
 __pycache__/
-*.pyc
+*.py[cod]
 *.pyo
-*.pyd
-```
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Окружение: секреты никогда не коммитятся ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+ssl/
+secrets/
+
+# --- Зависимости ---
+.venv/
+venv/
+env/
+node_modules/
+frontend/dist/
+frontend/node_modules/
+
+# --- Логи и рантайм ---
+logs/
+*.log
+backups/
+*.dump
+*.sql.gz
+
+# --- Системное ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# --- Docker ---
+postgres_data/

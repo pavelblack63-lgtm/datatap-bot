@@ -1,0 +1,7 @@
+# Инструменты разработки и тестов.
+-r requirements.txt
+
+pytest>=8.2
+pytest-asyncio>=0.24
+pytest-cov>=5.0
+ruff>=0.5.0

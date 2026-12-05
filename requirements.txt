@@ -1,13 +1,19 @@
-aiogram>=3.4.0
-pydantic-settings>=2.1.0
-aiohttp>=3.9.0
+# Runtime-зависимости backend (Python 3.11+).
+fastapi>=0.115
+uvicorn[standard]>=0.30
 
-SQLAlchemy[asyncio]>=2.0.25
+sqlalchemy[asyncio]>=2.0.30
 asyncpg>=0.29.0
 alembic>=1.13.0
 
-redis[hiredis]>=5.0.0
-aioredis>=2.0.1
+pydantic>=2.7
+pydantic-settings>=2.3
 
-structlog>=24.1.0
+aiogram>=3.4.0
+aiohttp>=3.9.0
+
+redis>=5.0.0
+hiredis>=3.0.0
+
+httpx>=0.27.0
 python-dotenv>=1.0.0
