@@ -1,0 +1,288 @@
+# Прогресс DataTap 2.0
+
+Обновляется после каждого этапа. Экономические константы меняются только
+записью причины в раздел «Изменения экономических параметров».
+
+---
+
+## Этап 1 — Аудит и исправление базы ✅
+
+### Реализовано
+- `docs/CURRENT_STATE_AUDIT.md` — аудит исходного кода: 6 блокеров,
+  8 серьёзных проблем, 13 мёртвых/расхождений, 8 проблем корректности.
+- `docs/PLAN.md` — план по этапам, зафиксированные экономические параметры.
+- Перестройка репозитория в целевую структуру ТЗ §4: `backend/`, `frontend/`,
+  `admin/`, `docs/`, `scripts/`. Старые `src/` и `tests/` удалены
+  (история Git их сохраняет).
+- Настроено ядро backend: `core/config.py` (Pydantic Settings),
+  `core/exceptions.py`, `core/logging.py` (с редактированием секретов),
+  `core/security.py` (HMAC-валидация Telegram initData, токены,
+  реферальные коды, idempotency-ключи).
+- 17 таблиц моделей SQLAlchemy 2 (async): users, user_sessions,
+  economy_transactions, upgrade_catalog, user_upgrades,
+  referral_relationships, referral_rewards, tasks, user_tasks,
+  daily_rewards, combo_codes, user_combo_claims, tap_batches,
+  anti_cheat_events, user_restrictions, admin_audit_logs, system_settings.
+- Alembic: `alembic.ini`, async-окружение, начальная миграция
+  `initial_schema` — применяется к чистой БД.
+- Тестовая инфраструктура: реальный PostgreSQL (не SQLite — иначе не
+  проверяются CHECK, `FOR UPDATE` и уникальные индексы), фикстуры схемы,
+  очистка между тестами, `pytest.ini` с единым event loop.
+- Скрипты: `scripts/migrate.sh`, `test.sh`, `backup.sh`, `restore.sh`,
+  `healthcheck.sh`, `generate_secrets.py`.
+- Обновлены `README.md`, `requirements.txt`, `requirements-dev.txt`,
+  `pyproject.toml` под целевой стек.
+
+### Исправлено
+- Удалён скомпрометированный `BOT_TOKEN` из `.env.example`
+  (токен из старого репозитория нужно отозвать через @BotFather).
+- `.gitignore` переписан: игнорирует `.env`, `ssl/`, `.venv/`,
+  `node_modules/`, `dist/`.
+- Удалены сломанные `deploy.sh`, `install.sh`, `setup.sh`, `ssl-setup.sh`
+  (ссылались на несуществующий `src.main`). Деплой-файлы — Этап 7.
+- Собственные ошибки при написании кода: walrus в `__table_args__`,
+  `server_default` от функции, импорт `IntegrityError` из `sqlalchemy.exc`.
+
+### Тесты
+- `tests/test_schema_constraints.py` — 12 тестов инвариантов схемы:
+  отрицательный баланс, уникальность, CHECK ledger, самореферал,
+  идемпотентный ключ.
+
+---
+
+## Этап 2 — Economy Engine ✅
+
+### Реализовано
+- **`services/economy_service.py`** — единственный путь изменения баланса:
+  `SELECT ... FOR UPDATE`, запись ledger в одной транзакции,
+  `idempotency_key` (повтор возвращает исходный результат),
+  проверка отрицательного баланса до записи, `reverse()` для корректировок
+  (исходная запись не редактируется), `verify_consistency()` — сверка
+  баланса с суммой ledger.
+- **Tap Engine** (`tap_service.py`) — пакетная обработка: сервер сам
+  определяет допустимые нажатия (энергия, размер пакета, частота +
+  burst), награда = `tap_power × accepted`, идемпотентность по `batch_id`,
+  запись rejected-пакетов для анти-чита.
+- **Energy Engine** (`energy_service.py`) — восстановление по серверному
+  времени, остаток неполного периода не теряется, на максимуме метка
+  обновляется (простой не «дозаполняет» новый максимум после покупки),
+  отрицательный интервал игнорируется.
+- **Passive Income** (`passive_income_service.py`) — начисление по
+  фактическому времени (`rate × elapsed / 60`, округление вниз),
+  сдвиг метки ровно на потреблённые секунды (дробный остаток сохраняется),
+  офлайн-кап, блокировка строки игрока координирует воркеры,
+  ошибка одного игрока не прерывает пакет.
+- **Upgrade Engine** (`upgrade_service.py`) — покупка с блокировкой
+  игрока, атомарное списание + эффект + уровень, идемпотентность по
+  уровню, каталог отделён от логики (новое оборудование = запись в
+  `upgrade_catalog`). Доначисление пассивного дохода по **старой** ставке
+  перед покупкой PSU.
+- **Referral Engine** (`referral_service.py`) — связь один раз
+  (уникальный индекс), FIXED-бонус один раз за приглашённого, PERCENT —
+  один раз с первой подходящей операции (`UNIQUE(referred, kind)`),
+  статистика.
+- **Daily Rewards** (`daily_service.py`) — одна награда в день (UTC),
+  серия с потолком `DAILY_REWARD_MAX_STREAK`, сброс серии после паузы
+  `DAILY_REWARD_STREAK_RESET_HOURS`, идемпотентность в пределах дня.
+- **Tasks** (`task_service.py`) — условие считается сервером по БД
+  (7 типов условий), прогресс монотонный, `resets_daily` со сбросом
+  счётчиков и ключа периода, окна валидности, лимиты получений.
+- **Combo Codes** (`combo_service.py`) — окно действия, фиксированная
+  награда или `base × multiplier` (округление вниз), общий лимит через
+  `FOR UPDATE` + агрегатный `UPDATE`, одна активация на игрока.
+- **User Service** (`user_service.py`) — регистрация со стартовым
+  балансом через ledger (`system:signup`), идемпотентность по `tg_id`,
+  учёт уникальных дней входа (`login_days`).
+
+### Изменения схемы
+- Добавлена колонка `users.login_days` (+ CHECK `>= 0`) — условие
+  заданий `LOGIN_DAYS`; миграция `initial_schema` перегенерирована.
+
+### Исправлено по ходу
+- Баг `reverse()`: проверялся `original.reverses_id`, который никогда не
+  заполняется — добавлен частичный уникальный индекс
+  `uq_economy_transactions_reverses` и проверка существующей обратной
+  записи.
+- Баг заданий: при сбросе `claims_count` ключ идемпотентности совпадал
+  с вчерашним — в ключ добавлена дата периода для `resets_daily`.
+- `settle_energy`: при достижении максимума метка обновляется иначе
+  после покупки Cooling Fan простой «дозаполнял» бы новый максимум.
+
+### Тесты
+Всего **205** (`scripts/test.sh`):
+
+| Файл | Кол-во | Покрытие |
+|---|---|---|
+| `test_schema_constraints` | 12 | инварианты схемы БД |
+| `test_economy_service` | 21 | идемпотентность, атомарность, гонки, сверка ledger |
+| `test_energy_service` | 16 | формула, остатки, максимум, рестарт |
+| `test_tap_service` | 25 | серверный расчёт, лимиты, повтор пакета, гонки |
+| `test_upgrade_service` | 21 | покупки, эффекты, максимум, двойной клик |
+| `test_passive_income_service` | 27 | формула, кап, остаток, гонки с тапом |
+| `test_referral_service` | 16 | FIXED/PERCENT, уникальность, гонки |
+| `test_daily_service` | 17 | серия, потолок, уникальность дня, гонки |
+| `test_task_service` | 17 | 7 условий, выдача, сбросы, гонки |
+| `test_combo_service` | 18 | окна, лимиты, идемпотентность, гонки |
+| `test_user_service` | 12 | регистрация, стартовый баланс, дни входа |
+
+Ключевые сценарии ТЗ §20: двойное начисление невозможно, конкурентные
+операции не теряют и не задваивают деньги, баланс не уходит в минус,
+ledger всегда сходится с балансом.
+
+### Известные проблемы
+- `git push` не выполнен: в среде нет аутентификации GitHub
+  (нужен `gh auth login` или токен владельца).
+- Docker в среде разработки неработоспособен (нет iptables/монтирования) —
+  тесты идут на локальном PostgreSQL 18.
+
+### Изменения экономических параметров
+| Параметр | Значение | Причина |
+|---|---|---|
+| `DAILY_REWARD_BASE` | 10 DATS | новый параметр: база ежедневной награды |
+| `DAILY_REWARD_MAX_STREAK` | 7 | новый параметр: потолок роста серии |
+| `DAILY_REWARD_STREAK_RESET_HOURS` | 48 | новый параметр: окно сброса серии |
+| `COMBO_BASE_REWARD` | 25 DATS | новый параметр: база для множителя комбо |
+| `TAP_BURST` | 60 | новый параметр: разовый запас нажатий в пакете |
+
+## Этап 3 — Anti-Cheat ✅
+
+### Реализовано
+- **`core/ratelimit.py`** — скользящее окно с атомарным `try_hit`
+  (проверка+регистрация в одной операции — иначе конкурентные запросы
+  проходят сверх лимита): `MemoryStore` (один инстанс/тесты) и
+  `RedisStore` (Lua-скрипт, суммарный лимит по инстансам), точный
+  `Retry-After`, отклонённые запросы не продлевают окно.
+- **`services/anti_cheat_service.py`**:
+  - `record_event()` — событие в `anti_cheat_events` + вес по серьёзности
+    (`SEVERITY_SCORE`: INFO 0, LOW 5, MEDIUM 15, HIGH 30, CRITICAL 60);
+  - `users.suspicion_score` с **временным затуханием**
+    (`ANTICHEAT_DECAY_PER_HOUR`, применяется при новом событии и в
+    `decay_scores()` воркером); чистый игрок возвращается в NORMAL;
+  - уровни по порогам: WATCH 20 / SUSPICIOUS 50 / RESTRICTED 80 /
+    BANNED 120; на RESTRICTED/BANNED ставится `is_restricted`;
+  - ручные ограничения `UserRestriction` (TAP_LIMIT / READ_ONLY /
+    FULL_BAN) с причиной, сроком, снятием; истёкшее ограничение и
+    устаревший флаг `is_restricted` снимаются автоматически;
+  - `ensure_can_play()` — блокировка игры с записью события;
+  - `reset_score()` — ручной сброс после разбора (MANUAL_REVIEW);
+  - `audit_ledger()` — сверка баланса с ledger, рассинхрон = CRITICAL.
+- **Интеграция в Tap Engine**: проверка ограничений перед обработкой
+  пакета; события `TAP_RATE_EXCEEDED`, `BATCH_TOO_LARGE`,
+  `SEQUENCE_OUT_OF_ORDER`, `DUPLICATE_BATCH` (INFO, без штрафа),
+  `RESTRICTED_USER_ACTION`.
+
+### Тесты (итого 254)
+- `test_anti_cheat_service.py` — 34: пороги уровней, затухание,
+  ограничения (срок, снятие, устаревший флаг), аудит ledger,
+  конкурентные события без потери баллов, интеграция с Tap Engine.
+- `test_ratelimit.py` — 15: скользящее окно, точность Retry-After,
+  атомарность (50 конкурентных при лимите 10 → ровно 10), изоляция ключей.
+
+### Следующий шаг
+**Этап 4 — Backend API и Telegram Auth**: FastAPI-приложение, REST
+`/api/v1`, HMAC-валидация initData, refresh/revoke сессий, Pydantic-схемы,
+обработка ошибок, логирование, тесты авторизации.
+
+---
+
+## Этап 4 — Backend API и Telegram Auth ✅
+
+### Реализовано
+- **HTTP-слой** `app/api/`: Pydantic-схемы (`schemas.py`), зависимости
+  (`deps.py`), маппинг ошибок (`errors.py`), ASGI-middleware
+  (`middleware.py`), пакет маршрутов (`routers/`).
+- **`app/main.py`** — фабрика `create_app()` (тесты получают свежий
+  экземпляр с лимитерами), роутеры под `API_V1_PREFIX=/api/v1`,
+  `/health`, CORS по `BACKEND_CORS_ORIGINS`, lifespan с закрытием
+  Redis-клиента и пула PostgreSQL.
+- **`services/auth_service.py`** — сессии Mini App:
+  - вход по `initData`: HMAC Web App Data + ограничение возраста
+    (`TELEGRAM_AUTH_MAX_AGE_SECONDS`), регистрация идемпотентна;
+  - access-токен 15 мин: подпись по `SECRET_KEY`, на сервере не хранится;
+  - refresh: в БД только HMAC от `jti`, **ротация при каждом обмене**
+    (старый хеш → `previous_token_hash`), повтор старого токена
+    трактуется как кража: сессия отзывается, пишется событие
+    `AUTH_FAILURE` (коммит до проброса ошибки — иначе откат стёр бы журнал);
+  - `user_sessions`: `revoked_at`, `expires_at`, `last_used_at`;
+  - вход засчитывается в `login_days` один раз в сутки (UTC);
+  - реферальный `start_param` привязывается в savepoint: конфликт связей
+    не ломает вход и не отменяет регистрацию.
+- **Маршруты `/api/v1`**:
+  | Группа | Маршруты |
+  |---|---|
+  | auth | `POST /auth/telegram`, `POST /auth/refresh`, `POST /auth/revoke`, `GET /auth/me` |
+  | game | `GET /game/state`, `POST /game/tap` |
+  | shop | `GET /upgrades`, `POST /upgrades/{code}/purchase` |
+  | tasks | `GET /tasks`, `POST /tasks/{code}/claim` |
+  | daily | `GET /daily`, `POST /daily/claim` |
+  | combo | `POST /combo/claim` |
+  | referral | `GET /referral`, `POST /referral/link` |
+  | system | `GET /health` |
+- `GET /game/state` **досчитывает** энергию и пассивный доход под
+  блокировкой строки: клиент видит актуальный баланс, не дожидаясь
+  воркера (интерфейс «pending» показывает остаток до целой единицы).
+- `POST /game/tap` принимает только намерение; при `AntiCheatBlocked`
+  роутер делает `commit` перед пробросом — событие ограничения
+  сохраняется, хотя транзакция запроса откатывается.
+- **Единый конверт ошибок** `{"error": {code, message, details}}`:
+  `AppError` → статус из иерархии, `Retry-After` из `details.retry_after`,
+  422 с перечнем полей, 404/405/500 в том же формате; внутренние
+  детали (SQL, трассировка) клиенту не уходят.
+- **Middleware** (сырой ASGI, не `BaseHTTPMiddleware`):
+  - лимит тела `MAX_REQUEST_BODY_BYTES` → 413 (по `Content-Length`
+    и по факту чтения для chunked-запросов);
+  - скользящее окно rate limit на IP → 429 + `Retry-After` +
+    `X-RateLimit-Remaining`, **fail-open** при недоступности хранилища;
+  - access log (метод, путь, статус, длительность) — `uvicorn.access`
+    отключён, журнал ведёт приложение;
+  - CORS добавляется внешним слоем, чтобы ответы 413/429 тоже
+    получали заголовки.
+- **Лимиты**: общий `RATE_LIMIT_API_PER_MINUTE` (маршрут тапа и
+  `/health` исключены — у тапа свой счётчик на игрока),
+  `RATE_LIMIT_AUTH_PER_MINUTE` на вход по IP,
+  `RATE_LIMIT_TAPS_PER_MINUTE` на игрока (ключ `taps:{user_id}`).
+
+### Исправлено
+- `core/security.py`: битый base64 в подписи токена ронял запрос
+  с `binascii.Error` (500) вместо `401` — теперь `Unauthorized`;
+  добавлены `raise ... from err`.
+- `get_auth_service` был async-зависимостью, но вызывался напрямую
+  из роутера и возвращал корутину — сделан синхронным.
+- `docs/PROGRESS.md`: заголовок Этапа 3 приведён к уровню `##`.
+
+### Тесты (итого 295)
+- `tests/api/` — **41 тест**:
+  - `test_auth.py` — 14: валидный вход, идемпотентность регистрации
+    и стартового баланса (ровно одна запись `system:signup` в ledger),
+    подделанная подпись → 400 + событие в журнале, просроченные initData,
+    чужой токен бота, отсутствуют/битый access, ротация refresh и
+    обнаружение повтора (сессия отзывается, токены перестают работать),
+    выход из сессии, реферальный `start_param` (включая конфликт связей),
+    OpenAPI, хранение refresh только хешем;
+  - `test_game_api.py` — 12: снимок состояния, награда и расход энергии,
+    идемпотентность `batch_id`, отказ без энергии/пустой пакет,
+    требование авторизации, лимит тапов → 429, health, конверт 404;
+  - `test_economy_api.py` — 11: каталог и покупки (в т.ч.
+    `insufficient_balance`), задание (условие → 400, награда → 200,
+    повтор → 409), ежедневка (повтор в тот же день → `replayed`),
+    комбо (одна активация, истёкший код → 409), рефералы (бонус один
+    раз, неизвестный код → 404), баланс ≥ 0 и сходимость с ledger;
+  - `test_middleware.py` — 8: 413 сверх лимита и приём в пределах,
+    429 с заголовками, исключение `/health` и тапа из общего лимита,
+    fail-open при сломанном хранилище, CORS, детали 422.
+- Smoke-прогон `uvicorn app.main:app`: `/health` → 200
+  (`alembic_revision=4231eabc0d38`), `/openapi.json` и `/docs` → 200,
+  неавторизованный запрос → конверт 401, access log пишется.
+- `ruff check` по файлам Этапа 4 — чисто.
+
+### Известные проблемы
+- Общий rate limit считает по `X-Forwarded-For`, если тот есть: при
+  прямом доступе мимо nginx клиент может подставить свой заголовок.
+  В проде nginx должен его перезаписывать.
+- Единый rate limit и access log не пишут событий `RATE_LIMIT_HIT`
+  в античит: журнал вёлся бы на каждый 429 (нагрузка на БД).
+
+### Следующий шаг
+**Этап 5 — Telegram-бот и воркеры**: aiogram 3 (меню Mini App,
+`/start` с реферальным кодом, уведомления), воркеры пассивного дохода и
+затухания score, штатная остановка. Затем Этап 6 — frontend и admin.
