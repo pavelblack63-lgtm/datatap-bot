@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.database.models import (
+    DEFAULT_UPGRADES,
     ConditionType,
     EconomyTransaction,
     OperationType,
@@ -24,7 +22,8 @@ from app.database.models import (
 from app.database.models.base import utcnow
 from app.services.economy_service import EconomyService
 from app.services.task_service import TaskService
-from app.database.models import DEFAULT_UPGRADES
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int, **kwargs) -> User:
@@ -303,7 +302,7 @@ class TestClaim:
         await session.rollback()
 
     async def test_validity_window(self, session: AsyncSession):
-        now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         session.add(
             _make_task(
                 "C6",

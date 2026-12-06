@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_FLOOR
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -180,7 +180,6 @@ async def accrue_for_user(
 
 
 async def accrue_batch(
-    session: AsyncSession,
     *,
     now: datetime | None = None,
     limit: int | None = None,
@@ -188,9 +187,10 @@ async def accrue_batch(
 ) -> list[PassiveAccrual]:
     """Начисляет доход всем игрокам со ставкой > 0.
 
-    Каждый игрок обрабатывается в отдельной транзакции с блокировкой строки:
-    падение на одном игроке не прерывает остальные, а параллельные экземпляры
-    воркера не конфликтуют.
+    Каждый игрок обрабатывается в отдельной транзакции с блокировкой строки
+    (собственные `session_scope`, а не сессия вызывающего): падение на одном
+    игроке не прерывает остальные, а параллельные экземпляры воркера не
+    конфликтуют.
     """
     from app.database.session import session_scope
 

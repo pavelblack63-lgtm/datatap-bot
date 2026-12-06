@@ -3,22 +3,20 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
-from app.core.exceptions import Conflict
+from app.core.exceptions import Conflict, NotFound
 from app.database.models import DailyReward, EconomyTransaction, OperationType, User
 from app.services.daily_service import (
     DailyRewardService,
     compute_daily_amount,
     next_streak_day,
 )
-from app.services.economy_service import EconomyService
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int) -> User:
@@ -106,7 +104,7 @@ class TestClaim:
         user = await _create_user(session, 4)
         svc = DailyRewardService(session)
 
-        day1 = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        day1 = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         day2 = day1 + timedelta(days=1)
         day3 = day1 + timedelta(days=2)
 
@@ -127,7 +125,7 @@ class TestClaim:
         user = await _create_user(session, 5)
         svc = DailyRewardService(session)
 
-        day1 = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        day1 = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         far_day = day1 + timedelta(days=10)
 
         r1 = await svc.claim(user.id, now=day1)
@@ -143,7 +141,7 @@ class TestClaim:
         user = await _create_user(session, 6)
         svc = DailyRewardService(session)
 
-        day = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        day = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         for i in range(settings.DAILY_REWARD_MAX_STREAK + 3):
             await svc.claim(user.id, now=day + timedelta(days=i))
             await session.commit()
@@ -172,7 +170,7 @@ class TestClaim:
 
     async def test_unknown_user_rejected(self, session: AsyncSession):
         svc = DailyRewardService(session)
-        with pytest.raises(Exception):
+        with pytest.raises(NotFound):
             await svc.claim(999_999)
         await session.rollback()
 

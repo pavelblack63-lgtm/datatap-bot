@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, ROUND_FLOOR
+from decimal import ROUND_FLOOR, Decimal
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -144,8 +144,8 @@ class ComboService:
         self.session.add(claim)
         try:
             await self.session.flush()
-        except IntegrityError:
-            raise Conflict("Комбо-код уже активирован")
+        except IntegrityError as err:
+            raise Conflict("Комбо-код уже активирован") from err
 
         # Агрегатный инкремент: конкуренты сериализуются на строке кода
         # (FOR UPDATE выше), поэтому лимит не будет превышен.

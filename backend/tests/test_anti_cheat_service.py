@@ -6,14 +6,12 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.exceptions import AntiCheatBlocked, NotFound, ValidationFailed
 from app.database.models import (
     AntiCheatEvent,
     AntiCheatEventType,
+    OperationType,
     Severity,
     SuspicionLevel,
     User,
@@ -30,7 +28,8 @@ from app.services.anti_cheat_service import (
     level_for_score,
 )
 from app.services.economy_service import EconomyService
-from app.database.models import OperationType
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int) -> User:
@@ -93,7 +92,6 @@ class TestRecordEvent:
         assert event.metadata_json["requested"] == 999
 
     async def test_score_accumulates(self, session: AsyncSession):
-        settings = get_settings()
         user = await _create_user(session, 2)
         svc = AntiCheatService(session)
 

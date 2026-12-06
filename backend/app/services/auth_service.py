@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import AppError, Unauthorized
+from app.core.exceptions import Unauthorized
 from app.core.logging import get_logger
 from app.core.security import (
     create_access_token,
@@ -322,28 +322,11 @@ class AuthService:
     async def _try_link_referral(self, user: User, referral_code: str) -> None:
         """Привязывает пригласившего по `start_param`, не ломая вход.
 
-        Привязка выполняется в savepoint: конфликт (дубль, чужой код,
-        собственный код) откатывается только до точки входа, а регистрация
-        и сессия остаются целыми.
+        Логика (savepoint, перехват конфликтов) живёт в
+        `ReferralService.try_link` — ею же пользуется бот.
         """
         referral = ReferralService(self.session)
-        try:
-            existing = await referral.get_referrer_of(user.id)
-            if existing is not None:
-                return
-            async with self.session.begin_nested():
-                await referral.link(
-                    referral_code=referral_code,
-                    referred_user_id=user.id,
-                    source="start_param",
-                )
-        except AppError as exc:
-            logger.info(
-                "Реферальная привязка отклонена user_id=%s code_len=%s: %s",
-                user.id,
-                len(referral_code),
-                exc.message,
-            )
+        await referral.try_link(user=user, referral_code=referral_code, source="start_param")
 
 
 def _clean(value: object, max_length: int) -> str | None:

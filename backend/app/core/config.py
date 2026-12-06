@@ -12,7 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 1 DATS = 100 минимальных единиц (2 знака после запятой).
@@ -70,7 +70,12 @@ class Settings(BaseSettings):
     BOT_WEBHOOK_PATH: str = "/webhook/telegram"
     BOT_WEBHOOK_HOST: str = "0.0.0.0"
     BOT_WEBHOOK_PORT: int = 8081
+    # Секрет заголовка X-Telegram-Bot-Api-Secret-Token для webhook.
+    # Пусто — генерируется случайный при старте и передаётся в set_webhook.
+    BOT_WEBHOOK_SECRET: str = ""
     ADMIN_IDS: str = ""
+    # URL Telegram Mini App — кнопка «Играть» в боте. Пусто — кнопка скрыта.
+    MINI_APP_URL: str = ""
 
     # -------------------------------------------------------------- security
     SECRET_KEY: str = ""
@@ -146,6 +151,8 @@ class Settings(BaseSettings):
 
     # ---------------------------------------------------------------- worker
     PASSIVE_INCOME_INTERVAL_SEC: int = 30
+    ANTICHEAT_DECAY_INTERVAL_SEC: int = 3600
+    CLEANUP_INTERVAL_SEC: int = 3600
     WORKER_ENABLED: bool = True
 
     # ---------------------------------------------------------------- backup
@@ -171,7 +178,7 @@ class Settings(BaseSettings):
         return v
 
     @model_validator(mode="after")
-    def _validate(self) -> "Settings":
+    def _validate(self) -> Settings:
         if not self.SECRET_KEY:
             raise ValueError("SECRET_KEY обязателен — сгенерируйте его: scripts/generate_secrets.py")
         if self.ENABLE_BOT and not self.BOT_TOKEN:

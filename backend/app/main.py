@@ -7,11 +7,14 @@
 
 from __future__ import annotations
 
+import hmac
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.errors import register_exception_handlers
 from app.api.middleware import (
@@ -20,10 +23,19 @@ from app.api.middleware import (
     RateLimitMiddleware,
 )
 from app.api.routers import auth, combo, daily, game, health, referral, tasks, upgrades
+from app.bot import (
+    Notifier,
+    create_bot_stack,
+    handle_webhook_update,
+    setup_webhook,
+    start_polling,
+    stop_polling,
+)
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
 from app.core.ratelimit import build_limiter
 from app.database.session import dispose_engine
+from app.workers import WorkerRunner
 
 logger = get_logger(__name__)
 
@@ -63,11 +75,50 @@ def create_app() -> FastAPI:
             settings.ENVIRONMENT,
             settings.APP_VERSION,
         )
-        yield
-        if redis_client is not None:
-            await redis_client.aclose()
-        await dispose_engine()
-        logger.info("DataTap backend остановлен")
+
+        # --- Telegram-бот ------------------------------------------------
+        polling_task = None
+        if settings.ENABLE_BOT:
+            bot, dispatcher = create_bot_stack(settings)
+            app.state.bot = bot
+            app.state.dispatcher = dispatcher
+            app.state.notifier.start(bot)
+            if settings.BOT_WEBHOOK_URL:
+                # Webhook: обновления принимает маршрут BOT_WEBHOOK_PATH.
+                # Секрет либо из настроек, либо генерируется на каждый запуск
+                # (set_webhook вызывается при старте, поэтому Telegram
+                # всегда получает актуальное значение).
+                secret = settings.BOT_WEBHOOK_SECRET or secrets.token_urlsafe(32)
+                app.state.webhook_secret = secret
+                await setup_webhook(bot, settings, secret_token=secret)
+            else:
+                polling_task = await start_polling(bot, dispatcher)
+        else:
+            app.state.bot = None
+            app.state.dispatcher = None
+
+        # --- Фоновые воркеры ---------------------------------------------
+        runner = None
+        if settings.WORKER_ENABLED:
+            runner = WorkerRunner(settings)
+            await runner.start(notifier=app.state.notifier)
+        app.state.workers = runner
+
+        try:
+            yield
+        finally:
+            if runner is not None:
+                await runner.stop()
+            app.state.workers = None
+            await stop_polling(polling_task)
+            if app.state.bot is not None:
+                await app.state.bot.session.close()
+                logger.info("Сессия бота закрыта")
+            await app.state.notifier.stop()
+            if redis_client is not None:
+                await redis_client.aclose()
+            await dispose_engine()
+            logger.info("DataTap backend остановлен")
 
     app = FastAPI(
         title=settings.APP_NAME,
@@ -86,6 +137,45 @@ def create_app() -> FastAPI:
     app.state.auth_limiter = auth_limiter
     app.state.tap_limiter = tap_limiter
     app.state.redis_client = redis_client
+    # Очередь уведомлений бота: API кладёт сообщения, отправляет — бот.
+    app.state.notifier = Notifier()
+    app.state.bot = None
+    app.state.dispatcher = None
+    app.state.workers = None
+    app.state.webhook_secret = ""
+
+    # Webhook-приёмник обновлений Telegram (включается при заданном URL).
+    if settings.ENABLE_BOT and settings.BOT_WEBHOOK_URL:
+
+        async def telegram_webhook(request: Request) -> JSONResponse:
+            bot = request.app.state.bot
+            dispatcher = request.app.state.dispatcher
+            if bot is None or dispatcher is None:
+                return JSONResponse(
+                    {"ok": False, "error": "bot is not started"}, status_code=503
+                )
+            # Секрет выставляется при старте вебхука; пустой секрет —
+            # запущенный бот в другом режиме, запрос не принимаем.
+            expected = request.app.state.webhook_secret
+            received = request.headers.get("x-telegram-bot-api-secret-token", "")
+            if not expected or not hmac.compare_digest(expected, received):
+                return JSONResponse(
+                    {"ok": False, "error": "invalid secret"}, status_code=403
+                )
+            body = await request.body()
+            try:
+                await handle_webhook_update(bot, dispatcher, body)
+            except Exception:
+                logger.exception("Ошибка обработки webhook-обновления")
+                return JSONResponse({"ok": False}, status_code=500)
+            return JSONResponse({"ok": True})
+
+        app.add_api_route(
+            settings.BOT_WEBHOOK_PATH,
+            telegram_webhook,
+            methods=["POST"],
+            include_in_schema=False,
+        )
 
     register_exception_handlers(app)
 

@@ -6,9 +6,6 @@ import asyncio
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import DATS_SCALE, get_settings
 from app.core.exceptions import Conflict, InsufficientBalance, NotFound, ValidationFailed
 from app.database.models import (
@@ -22,6 +19,8 @@ from app.database.models import (
 from app.database.models.base import utcnow
 from app.services.economy_service import EconomyService
 from app.services.upgrade_service import UpgradeService
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _seed_catalog(session: AsyncSession) -> None:

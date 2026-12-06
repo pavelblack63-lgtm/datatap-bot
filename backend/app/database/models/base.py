@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, MetaData, func
@@ -20,7 +20,7 @@ NAMING_CONVENTION: dict[str, str] = {
 
 def utcnow() -> datetime:
     """Осознанное время UTC с таймзоной. Единственный источник времени в БД."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Base(DeclarativeBase):

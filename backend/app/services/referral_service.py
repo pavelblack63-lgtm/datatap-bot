@@ -24,17 +24,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.exceptions import AppError, Conflict, NotFound, ValidationFailed
 from app.core.logging import get_logger
 from app.database.models import (
-    EconomyTransaction,
     OperationType,
     ReferralRelationship,
     ReferralReward,
     RewardKind,
     User,
 )
-from app.services.economy_service import EconomyService, EconomyResult
+from app.services.economy_service import EconomyService
 
 logger = get_logger(__name__)
 
@@ -146,10 +145,10 @@ class ReferralService:
 
         try:
             await self.session.flush()
-        except IntegrityError:
+        except IntegrityError as err:
             # Конкурент успел привязать — откат savepoint не нужен, транзакция
             # откатывается вызывающим кодом; сообщаем о конфликте.
-            raise Conflict("Игрок уже привязан к пригласившему")
+            raise Conflict("Игрок уже привязан к пригласившему") from err
 
         balance_after = int(referrer.balance)
         if fixed > 0:
@@ -188,6 +187,37 @@ class ReferralService:
             balance_after=balance_after,
             replayed=False,
         )
+
+    async def try_link(
+        self, *, user: User, referral_code: str, source: str
+    ) -> bool:
+        """Привязывает пригласившего по `start_param`, не ломая операцию входа.
+
+        Используется авторизацией Mini App и ботом (`/start <код>`).
+        Конфликт (дубль, чужой код, собственный код) перехватывается:
+        привязка откатывается только до savepoint, остальные изменения
+        (регистрация, сессия) остаются целыми. Возвращает True, если
+        привязка выполнена в этом вызове.
+        """
+        try:
+            existing = await self.get_referrer_of(user.id)
+            if existing is not None:
+                return False
+            async with self.session.begin_nested():
+                await self.link(
+                    referral_code=referral_code,
+                    referred_user_id=user.id,
+                    source=source,
+                )
+        except AppError as exc:
+            logger.info(
+                "Реферальная привязка отклонена user_id=%s code_len=%s: %s",
+                user.id,
+                len(referral_code),
+                exc.message,
+            )
+            return False
+        return True
 
     async def credit_percent(
         self,
@@ -254,11 +284,11 @@ class ReferralService:
                     **(metadata or {}),
                 },
             )
-        except IntegrityError:
+        except IntegrityError as err:
             # Уникальный индекс (referred, PERCENT) уже занят — конкурент
             # успел начислить. Транзакция откатится, вызывающий код
             # интерпретирует это как повтор.
-            raise Conflict("Процентный бонус уже выплачен")
+            raise Conflict("Процентный бонус уже выплачен") from err
 
         reward = ReferralReward(
             referrer_user_id=referrer_id,
@@ -272,8 +302,8 @@ class ReferralService:
         self.session.add(reward)
         try:
             await self.session.flush()
-        except IntegrityError:
-            raise Conflict("Процентный бонус уже выплачен")
+        except IntegrityError as err:
+            raise Conflict("Процентный бонус уже выплачен") from err
 
         logger.info(
             "Реферальный процент referrer=%s referred=%s amount=%s из %s",

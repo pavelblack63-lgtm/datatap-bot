@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.config import get_settings
 from app.database.models import EconomyTransaction, OperationType, User
 from app.database.models.base import utcnow
-from app.services.economy_service import EconomyService
 from app.services.user_service import UserService
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class TestRegister:
@@ -84,8 +82,8 @@ class TestRegister:
         await svc.register(tg_id=1005)
         await session.commit()
 
-        from sqlalchemy.exc import IntegrityError
         import pytest
+        from sqlalchemy.exc import IntegrityError
 
         session.add(
             User(tg_id=1005, referral_code="DUPLICATED")
@@ -200,8 +198,8 @@ class TestGetState:
         assert energy == 110
 
     async def test_unknown_user_raises(self, session: AsyncSession):
-        from app.core.exceptions import NotFound
         import pytest
+        from app.core.exceptions import NotFound
 
         svc = UserService(session)
         with pytest.raises(NotFound):

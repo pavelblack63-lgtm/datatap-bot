@@ -23,9 +23,11 @@ datatap-bot/
 │   │   │                 # Referral, Daily, Task, Combo, User, Auth,
 │   │   │                 # Anti-Cheat
 │   │   ├── api/          # Pydantic-схемы, роутеры, ошибки, middleware
+│   │   ├── bot/          # aiogram 3: обработчики, webhook/polling, notifier
+│   │   ├── workers/      # воркеры: пассивный доход, античит, очистка
 │   │   └── main.py       # фабрика приложения (uvicorn app.main:app)
 │   ├── alembic/          # миграции
-│   └── tests/            # 295 тестов, включая финансовые сценарии и API
+│   └── tests/            # 324 теста, включая финансовые сценарии, API и бота
 ├── frontend/         # React + TypeScript + Vite (Telegram Mini App)
 ├── admin/            # Админ-панель
 ├── scripts/          # migrate, test, backup, restore, healthcheck, secrets
@@ -119,6 +121,38 @@ cd backend
 запросов с IP (`RATE_LIMIT_API_PER_MINUTE`), попытки входа
 (`RATE_LIMIT_AUTH_PER_MINUTE`) и нажатия на игрока
 (`RATE_LIMIT_TAPS_PER_MINUTE`). Превышение — `429` с `Retry-After`.
+
+## Telegram-бот и воркеры
+
+Бот (aiogram 3) запускается вместе с backend при `ENABLE_BOT=true`:
+
+* **polling** — режим по умолчанию;
+* **webhook** — при заданном `BOT_WEBHOOK_URL`: при старте ставится
+  `set_webhook`, обновления принимает маршрут `BOT_WEBHOOK_PATH`
+  (`/webhook/telegram` по умолчанию) в том же процессе. Маршрут защищён
+  заголовком `X-Telegram-Bot-Api-Secret-Token` (`BOT_WEBHOOK_SECRET`;
+  пусто — секрет генерируется при старте и передаётся в `set_webhook`).
+
+Команды: `/start [реферальный код]` (регистрация + привязка пригласившего),
+`/profile` (баланс, статистика, свой реферальный код), `/help`.
+Кнопка «Играть» с `MINI_APP_URL` показывается, если URL настроен.
+
+Уведомления (`Notifier`): API и воркеры кладут сообщения в очередь,
+отправляет их запущенный бот — награды за ежедневку/комбо-коды и
+наложенные ограничения (водяной знак в `system_settings` не даёт
+дублировать уведомления после рестарта).
+
+Фоновые воркеры (`WORKER_ENABLED=true`, `WorkerRunner`):
+
+| Воркер | Интервал | Что делает |
+|---|---|---|
+| passive | `PASSIVE_INCOME_INTERVAL_SEC` | пассивный доход игроков со ставкой |
+| decay | `ANTICHEAT_DECAY_INTERVAL_SEC` | затухание счёта античита |
+| cleanup | `CLEANUP_INTERVAL_SEC` | просроченные сессии/ограничения, устаревшие флаги |
+| notice | `CLEANUP_INTERVAL_SEC` | уведомления о новых ограничениях |
+
+Каждый цикл независим: ошибка одной итерации логируется и не останавливает
+воркер; остановка приложения штатная (graceful stop).
 
 ## Экономические константы
 

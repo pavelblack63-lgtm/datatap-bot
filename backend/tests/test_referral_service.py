@@ -5,9 +5,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.database.models import (
@@ -20,6 +17,8 @@ from app.database.models import (
 )
 from app.services.economy_service import EconomyService
 from app.services.referral_service import ReferralService
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int, **kwargs) -> User:

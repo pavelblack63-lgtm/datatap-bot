@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.exceptions import Conflict, NotFound, ValidationFailed
 from app.database.models import ComboCode, OperationType, User, UserComboClaim
 from app.services.combo_service import ComboService, compute_combo_reward
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int) -> User:
@@ -143,7 +141,7 @@ class TestClaim:
 
     async def test_expired_code_rejected(self, session: AsyncSession):
         user = await _create_user(session, 5)
-        now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         session.add(
             _make_code(
                 "OLD",
@@ -160,7 +158,7 @@ class TestClaim:
 
     async def test_not_yet_valid_code_rejected(self, session: AsyncSession):
         user = await _create_user(session, 6)
-        now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
         session.add(
             _make_code(
                 "FUTURE",

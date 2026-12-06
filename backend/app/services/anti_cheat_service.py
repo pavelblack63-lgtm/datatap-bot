@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -142,6 +142,7 @@ class AntiCheatService:
                 suspicion_level=SuspicionLevel.NORMAL,
                 metadata_json=metadata or {},
                 ip_address=ip_address,
+                created_at=moment,
             )
             self.session.add(event)
             await self.session.flush()
@@ -183,6 +184,7 @@ class AntiCheatService:
             suspicion_level=level,
             metadata_json=metadata or {},
             ip_address=ip_address,
+            created_at=moment,
         )
         self.session.add(event)
         await self.session.flush()
@@ -220,7 +222,7 @@ class AntiCheatService:
         ).all()
 
         changed = 0
-        for user_id, score, level in rows:
+        for user_id, score, _level in rows:
             last_at = await self._last_event_at(user_id)
             decayed = apply_decay(
                 int(score), last_at, moment, self.settings.ANTICHEAT_DECAY_PER_HOUR

@@ -8,15 +8,13 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.core.exceptions import ValidationFailed
 from app.database.models import EconomyTransaction, OperationType, TapBatch, TapBatchStatus, User
 from app.database.models.base import utcnow
-from app.services.economy_service import EconomyService
 from app.services.tap_service import TapService, compute_allowed_taps
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(session: AsyncSession, tg_id: int, **kwargs) -> User:

@@ -8,9 +8,6 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.core.config import get_settings
 from app.database.models import EconomyTransaction, OperationType, User
 from app.database.models.base import utcnow
@@ -20,6 +17,8 @@ from app.services.passive_income_service import (
     accrue_for_user,
     compute_passive_income,
 )
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 async def _create_user(
@@ -296,7 +295,7 @@ class TestAccrueBatch:
         await _create_user(session, 21, rate=120, last_mark_age_sec=60)
         await _create_user(session, 22, rate=0, last_mark_age_sec=60)
 
-        accruals = await accrue_batch(session)
+        accruals = await accrue_batch()
 
         assert len(accruals) == 2, "Игроки без ставки не должны начисляться"
         by_user = {a.user_id: a.income for a in accruals}
@@ -306,7 +305,7 @@ class TestAccrueBatch:
         for tg in range(30, 35):
             await _create_user(session, tg, rate=60, last_mark_age_sec=60)
 
-        accruals = await accrue_batch(session, limit=2)
+        accruals = await accrue_batch(limit=2)
         assert len(accruals) == 2
 
     async def test_batch_skips_inactive_users(self, session: AsyncSession):
@@ -315,7 +314,7 @@ class TestAccrueBatch:
         session.add(user)
         await session.commit()
 
-        accruals = await accrue_batch(session)
+        accruals = await accrue_batch()
         assert all(a.user_id != user.id for a in accruals)
 
 

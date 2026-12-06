@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.core.config import get_settings
 from app.database.models import User
 from app.database.models.base import utcnow
 from app.services.energy_service import (
@@ -16,6 +12,8 @@ from app.services.energy_service import (
     increase_max_energy,
     settle_energy,
 )
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class TestComputeRestored:

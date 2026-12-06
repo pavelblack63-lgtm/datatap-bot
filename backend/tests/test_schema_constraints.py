@@ -10,10 +10,6 @@
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.config import DATS_SCALE
 from app.database.models import (
     EconomyTransaction,
@@ -23,6 +19,9 @@ from app.database.models import (
     User,
     UserUpgrade,
 )
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _make_user(session: AsyncSession, tg_id: int, **kwargs) -> User:

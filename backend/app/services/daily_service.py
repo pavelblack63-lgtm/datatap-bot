@@ -16,14 +16,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import Conflict, NotFound, ValidationFailed
+from app.core.exceptions import Conflict, NotFound
 from app.core.logging import get_logger
 from app.database.models import DailyReward, OperationType, User
 from app.database.models.base import utcnow
@@ -144,10 +144,10 @@ class DailyRewardService:
         self.session.add(reward)
         try:
             await self.session.flush()
-        except IntegrityError:
+        except IntegrityError as err:
             # Конкурент получил награду за этот же день: откат сохраняет
             # начисление победителя, наша транзакция откатывается целиком.
-            raise Conflict("Награда за сегодня уже получена")
+            raise Conflict("Награда за сегодня уже получена") from err
 
         logger.info(
             "Ежедневная награда user=%s day=%s amount=%s", user.tg_id, streak, amount

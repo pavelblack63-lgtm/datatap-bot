@@ -81,7 +81,6 @@ class TaskService:
         """Возвращает фактический прогресс по условию из БД."""
         condition = task.condition_type
         target = task.condition_target
-        value = int(task.condition_value)
 
         if condition == ConditionType.TAPS_TOTAL:
             return int(user.tap_count)
@@ -142,8 +141,8 @@ class TaskService:
             self.session.add(record)
             try:
                 await self.session.flush()
-            except IntegrityError:
-                raise Conflict("Прогресс задания уже создано конкурентом")
+            except IntegrityError as err:
+                raise Conflict("Прогресс задания уже создано конкурентом") from err
 
         if task.resets_daily and record.period_date != today:
             record.progress = 0
@@ -302,8 +301,8 @@ class TaskService:
         self.session.add(record)
         try:
             await self.session.flush()
-        except IntegrityError:
-            raise Conflict("Награда уже получена")
+        except IntegrityError as err:
+            raise Conflict("Награда уже получена") from err
 
         logger.info(
             "Награда за задание user=%s task=%s amount=%s",

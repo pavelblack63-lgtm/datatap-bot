@@ -174,10 +174,10 @@ class UpgradeService:
                     "cost": cost,
                 },
             )
-        except InsufficientBalance:
+        except InsufficientBalance as err:
             raise InsufficientBalance(
                 f"Недостаточно средств: нужно {cost}, доступно {int(user.balance)}"
-            )
+            ) from err
 
         # Применение эффекта — в той же транзакции, что и списание.
         await self._apply_effect(user, catalog)

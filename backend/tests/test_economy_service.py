@@ -10,14 +10,12 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.config import DATS_SCALE
 from app.core.exceptions import InsufficientBalance, NotFound, ValidationFailed
 from app.database.models import EconomyTransaction, OperationType, User
 from app.services.economy_service import EconomyService
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.concurrency
 
