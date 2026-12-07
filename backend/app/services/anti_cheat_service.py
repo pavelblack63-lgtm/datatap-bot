@@ -119,9 +119,14 @@ class AntiCheatService:
         metadata: dict | None = None,
         ip_address: str | None = None,
         score_delta: int | None = None,
+        zero: bool = False,
         now: datetime | None = None,
     ) -> EventResult:
-        """Фиксирует событие и обновляет счёт/уровень игрока."""
+        """Фиксирует событие и обновляет счёт/уровень игрока.
+
+        `zero=True` — сброс счёта вручную (после разбора): итог обнуляется,
+        в журнал пишется фактическое уменьшение.
+        """
         if event_type not in AntiCheatEventType.ALL:
             raise ValidationFailed(f"Неизвестный тип события античита: {event_type}")
         if severity not in Severity.ALL:
@@ -164,15 +169,34 @@ class AntiCheatService:
             moment,
             self.settings.ANTICHEAT_DECAY_PER_HOUR,
         )
-        total = max(0, decayed + delta)
+        if zero:
+            # Ручной сброс: итог обнуляется, в журнал — фактическое уменьшение.
+            delta = -decayed
+            total = 0
+        else:
+            total = max(0, decayed + delta)
         level = level_for_score(total, self.settings)
-        restricted = level in (SuspicionLevel.RESTRICTED, SuspicionLevel.BANNED)
+        auto_blocked = level in (SuspicionLevel.RESTRICTED, SuspicionLevel.BANNED)
+
+        # Флаг учитывает и автоуровень, и действующее ручное ограничение:
+        # сброс счёта не должен снимать наложенный администратором бан.
+        manual = await self.active_restriction(user_id)
+        manual_blocked = manual is not None and manual.restriction_type in (
+            RESTRICTION_READ_ONLY,
+            RESTRICTION_FULL_BAN,
+        )
+        restricted = auto_blocked or manual_blocked
 
         user.suspicion_score = total
         user.suspicion_level = level
         user.is_restricted = restricted
-        if restricted and not user.restricted_reason:
-            user.restricted_reason = f"auto:{event_type}"
+        if restricted:
+            if manual_blocked:
+                user.restricted_reason = manual.reason[:255]
+            elif not user.restricted_reason:
+                user.restricted_reason = f"auto:{event_type}"
+        else:
+            user.restricted_reason = None
         self.session.add(user)
 
         event = AntiCheatEvent(
@@ -260,13 +284,19 @@ class AntiCheatService:
         reason: str,
         now: datetime | None = None,
     ) -> EventResult:
-        """Снимает счёт вручную (после разбора) с журналом события."""
+        """Обнуляет счёт вручную (после разбора) с журналом события.
+
+        Действующие ручные ограничения при этом сохраняются: сброс
+        подозрительности не отменяет бан, наложенный администратором.
+        """
+        if not reason or len(reason) > 255:
+            raise ValidationFailed("Требуется причина сброса (до 255 символов)")
         return await self.record_event(
             user_id=user_id,
             event_type=AntiCheatEventType.MANUAL_REVIEW,
             severity=Severity.INFO,
             metadata={"admin_tg_id": admin_tg_id, "reason": reason, "reset": True},
-            score_delta=0,
+            zero=True,
             now=now,
         )
 
@@ -345,6 +375,9 @@ class AntiCheatService:
         restriction.lifted_at = moment
         restriction.lifted_by = admin_tg_id
         self.session.add(restriction)
+        # Важно: фабрика сессий работает с autoflush=False — без явного
+        # flush подсчёт ниже увидел бы наше же ограничение как активное.
+        await self.session.flush()
 
         user = (
             await self.session.execute(

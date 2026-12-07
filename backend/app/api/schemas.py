@@ -277,4 +277,193 @@ class ErrorOut(BaseModel):
     details: dict[str, object] | None = None
 
 
+# --------------------------------------------------------- админ-панель
+
+
+class AdminMeOut(BaseModel):
+    """Кто вошёл в админ-панель."""
+
+    tg_id: int
+    username: str | None = None
+    first_name: str | None = None
+    via: str = Field(description="telegram — по initData, token — по ADMIN_TOKEN")
+
+
+class AdminDashboardOut(BaseModel):
+    players_total: int
+    players_active_day: int
+    players_active_week: int
+    players_new_day: int
+    players_new_week: int
+
+    balance_total: int
+    earned_total: int
+    spent_total: int
+    turnover_day_credits: int
+    turnover_day_debits: int
+    turnover_day_ops: int
+
+    events_day: int
+    events_day_high: int
+    restricted_now: int
+    suspicion_by_level: dict[str, int]
+
+
+class AdminPlayerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tg_id: int
+    username: str | None = None
+    first_name: str | None = None
+    balance: int
+    total_earned: int
+    total_spent: int
+    suspicion_score: int
+    suspicion_level: str
+    is_restricted: bool
+    restricted_reason: str | None = None
+    tap_count: int
+    is_active: bool
+    created_at: datetime
+    last_login_at: datetime | None = None
+    last_tap_at: datetime | None = None
+
+
+class AdminPlayerListOut(BaseModel):
+    items: list[AdminPlayerOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminTransactionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    operation_type: str
+    amount: int
+    balance_before: int
+    balance_after: int
+    source: str
+    reference_id: str | None = None
+    created_at: datetime
+
+
+class AdminRestrictionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    restriction_type: str
+    reason: str
+    expires_at: datetime | None = None
+    created_by: int | None = None
+    created_at: datetime
+    lifted_at: datetime | None = None
+    lifted_by: int | None = None
+
+
+class AdminEventOut(BaseModel):
+    id: int
+    user_id: int | None = None
+    tg_id: int | None = None
+    event_type: str
+    severity: str
+    score: int
+    total_score: int
+    suspicion_level: str
+    metadata: dict[str, object] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AdminPlayerDetailOut(BaseModel):
+    player: AdminPlayerOut
+    restriction: AdminRestrictionOut | None = None
+    transactions: list[AdminTransactionOut]
+    events: list[AdminEventOut]
+
+
+class AdminAdjustRequest(BaseModel):
+    """Корректировка баланса: `amount > 0` — начисление, `< 0` — списание."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    amount: int = Field(description="Целые единицы DATS со знаком")
+    reason: str = Field(min_length=5, max_length=255, description="Обязательная причина")
+    idempotency_key: str | None = Field(
+        default=None,
+        alias="idempotencyKey",
+        max_length=128,
+        description=(
+            "Ключ идемпотентности: повтор того же запроса (таймаут, ретрай) "
+            "вернёт исходную операцию вместо второго списания"
+        ),
+    )
+
+
+class AdminAdjustOut(BaseModel):
+    transaction_id: int
+    amount: int
+    balance: int
+    audit_id: int
+    replayed: bool = False
+
+
+class AdminRestrictRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    restriction_type: str = Field(
+        alias="restrictionType",
+        description="TAP_LIMIT | READ_ONLY | FULL_BAN",
+    )
+    reason: str = Field(min_length=5, max_length=255)
+    expires_at: datetime | None = Field(default=None, alias="expiresAt")
+
+
+class AdminRestrictOut(BaseModel):
+    restriction: AdminRestrictionOut
+    audit_id: int
+
+
+class AdminResetScoreRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    reason: str = Field(min_length=5, max_length=255)
+
+
+class AdminResetScoreOut(BaseModel):
+    suspicion_score: int
+    suspicion_level: str
+    audit_id: int
+
+
+class AdminAuditOut(BaseModel):
+    # Собирается явно (см. `_audit_out`): в ORM атрибут журнала —
+    # `metadata_json`, а `metadata` у модели SQLAlchemy — это MetaData.
+    id: int
+    admin_tg_id: int
+    action: str
+    target_type: str | None = None
+    target_id: str | None = None
+    reason: str | None = None
+    transaction_id: int | None = None
+    metadata: dict[str, object] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AdminEventPageOut(BaseModel):
+    items: list[AdminEventOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminAuditPageOut(BaseModel):
+    items: list[AdminAuditOut]
+    total: int
+    limit: int
+    offset: int
+
+
 __all__ = [name for name in dir() if name.endswith(("Out", "Request"))]

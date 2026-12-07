@@ -1,0 +1,2924 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DataTap",
+    "description": "Backend игры DataTap 2.0: авторизация Telegram Mini App, экономика (все суммы — целые минимальные единицы DATS), античит и антифрод-лимиты.",
+    "version": "2.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Проверка работоспособности",
+        "description": "`200` — БД отвечает; `503` — сервис не готов принимать трафик.\n\nРевизия Alembic запрашивается отдельно: в тестовой схеме (созданной\nчерез metadata) таблицы миграций нет, и это не должно ломать проверку.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/telegram": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Вход по initData Telegram",
+        "description": "Проверяет подпись initData и выдаёт пару токенов.\n\nРегистрация идемпотентна: повторный вход не создаёт второй аккаунт.",
+        "operationId": "telegram_login_api_v1_auth_telegram_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Ротация токенов",
+        "description": "Обменивает refresh-токен на новую пару (старый перестаёт работать).",
+        "operationId": "refresh_tokens_api_v1_auth_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/revoke": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Выход из текущей сессии",
+        "description": "Отзывает сессию, чей access-токен использован в запросе.",
+        "operationId": "revoke_session_api_v1_auth_revoke_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Revoke Session Api V1 Auth Revoke Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Профиль и активные сессии",
+        "operationId": "me_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/game/state": {
+      "get": {
+        "tags": [
+          "game"
+        ],
+        "summary": "Состояние игры",
+        "description": "Актуальное состояние: баланс, энергия, пассивный доход, серия.\n\nЧтение **досчитывает** энергию и пассивный доход (строка игрока\nблокируется на время запроса), поэтому клиент всегда видит свежие\nзначения, даже если воркер начисления ещё не отработал.",
+        "operationId": "game_state_api_v1_game_state_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameStateOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/game/tap": {
+      "post": {
+        "tags": [
+          "game"
+        ],
+        "summary": "Пакет нажатий",
+        "description": "Принимает намерение нажать; награду и расход энергии считает сервер.\n\nПовтор того же `batch_id` возвращает прежний результат без\nповторного начисления (идемпотентность на уровне БД).",
+        "operationId": "tap_api_v1_game_tap_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TapOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/upgrades": {
+      "get": {
+        "tags": [
+          "upgrades"
+        ],
+        "summary": "Каталог улучшений",
+        "description": "Каталог с текущими уровнями и доступностью покупки.",
+        "operationId": "list_upgrades_api_v1_upgrades_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UpgradeOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Upgrades Api V1 Upgrades Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/upgrades/{code}/purchase": {
+      "post": {
+        "tags": [
+          "upgrades"
+        ],
+        "summary": "Купить следующий уровень",
+        "description": "Списывает стоимость и применяет эффект — только через Economy Engine.",
+        "operationId": "purchase_upgrade_api_v1_upgrades__code__purchase_post",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "title": "Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpgradePurchaseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Задания с прогрессом",
+        "description": "Активные задания: прогресс, выполнение и доступность награды.",
+        "operationId": "list_tasks_api_v1_tasks_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Tasks Api V1 Tasks Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{code}/claim": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Забрать награду",
+        "description": "Начисляет награду за выполненное задание (идемпотентно по счётчику).",
+        "operationId": "claim_task_api_v1_tasks__code__claim_post",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskClaimOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/daily": {
+      "get": {
+        "tags": [
+          "daily"
+        ],
+        "summary": "Статус ежедневной награды",
+        "description": "Можно ли получить награду сегодня, размер серии и сумма.",
+        "operationId": "daily_status_api_v1_daily_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/daily/claim": {
+      "post": {
+        "tags": [
+          "daily"
+        ],
+        "summary": "Получить награду дня",
+        "description": "Выдаёт награду за сегодня. Повтор в пределах дня идемпотентен.",
+        "operationId": "claim_daily_api_v1_daily_claim_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyClaimOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/combo/claim": {
+      "post": {
+        "tags": [
+          "combo"
+        ],
+        "summary": "Активировать комбо-код",
+        "description": "Начисляет награду кода. Одна активация на игрока — повтор идемпотентен.",
+        "operationId": "claim_combo_api_v1_combo_claim_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComboClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComboClaimOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referral": {
+      "get": {
+        "tags": [
+          "referral"
+        ],
+        "summary": "Статистика приглашений",
+        "description": "Собственный код, число приглашённых и заработано.",
+        "operationId": "referral_stats_api_v1_referral_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referral/link": {
+      "post": {
+        "tags": [
+          "referral"
+        ],
+        "summary": "Привязаться по коду",
+        "description": "Привязывает игрока к пригласившему и платит пригласившему бонус.",
+        "operationId": "referral_link_api_v1_referral_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferralLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/me": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Кто вошёл в панель",
+        "operationId": "admin_me_api_v1_admin_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMeOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/dashboard": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Дашборд",
+        "description": "DAU/WAU, обороты за сутки, события античита, заблокированные.",
+        "operationId": "admin_dashboard_api_v1_admin_dashboard_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDashboardOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Список игроков",
+        "operationId": "admin_players_api_v1_admin_players_get",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "tg_id, username или имя",
+              "title": "Search"
+            },
+            "description": "tg_id, username или имя"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPlayerListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players/{user_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Карточка игрока",
+        "operationId": "admin_player_detail_api_v1_admin_players__user_id__get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPlayerDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players/{user_id}/adjust": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Корректировка баланса (начисление/списание)",
+        "description": "Меняет баланс через Economy Service; причина обязательна.",
+        "operationId": "admin_adjust_api_v1_admin_players__user_id__adjust_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAdjustRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAdjustOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players/{user_id}/restrict": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Наложить ограничение",
+        "operationId": "admin_restrict_api_v1_admin_players__user_id__restrict_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRestrictRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRestrictOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/restrictions/{restriction_id}/lift": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Снять ограничение",
+        "operationId": "admin_lift_restriction_api_v1_admin_restrictions__restriction_id__lift_post",
+        "parameters": [
+          {
+            "name": "restriction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Restriction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRestrictOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/players/{user_id}/reset-score": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Сбросить счёт античита",
+        "description": "Обнуляет подозрительность после разбора; ручные баны сохраняются.",
+        "operationId": "admin_reset_score_api_v1_admin_players__user_id__reset_score_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetScoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminResetScoreOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/events": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "События античита",
+        "operationId": "admin_events_api_v1_admin_events_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEventPageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Журнал действий админов",
+        "operationId": "admin_audit_api_v1_admin_audit_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAuditPageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminAdjustOut": {
+        "properties": {
+          "transaction_id": {
+            "type": "integer",
+            "title": "Transaction Id"
+          },
+          "amount": {
+            "type": "integer",
+            "title": "Amount"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "audit_id": {
+            "type": "integer",
+            "title": "Audit Id"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "amount",
+          "balance",
+          "audit_id"
+        ],
+        "title": "AdminAdjustOut"
+      },
+      "AdminAdjustRequest": {
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "title": "Amount",
+            "description": "Целые единицы DATS со знаком"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Reason",
+            "description": "Обязательная причина"
+          },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotencykey",
+            "description": "Ключ идемпотентности: повтор того же запроса (таймаут, ретрай) вернёт исходную операцию вместо второго списания"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount",
+          "reason"
+        ],
+        "title": "AdminAdjustRequest",
+        "description": "Корректировка баланса: `amount > 0` — начисление, `< 0` — списание."
+      },
+      "AdminAuditOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "admin_tg_id": {
+            "type": "integer",
+            "title": "Admin Tg Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "transaction_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Id"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "admin_tg_id",
+          "action",
+          "created_at"
+        ],
+        "title": "AdminAuditOut"
+      },
+      "AdminAuditPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminAuditOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AdminAuditPageOut"
+      },
+      "AdminDashboardOut": {
+        "properties": {
+          "players_total": {
+            "type": "integer",
+            "title": "Players Total"
+          },
+          "players_active_day": {
+            "type": "integer",
+            "title": "Players Active Day"
+          },
+          "players_active_week": {
+            "type": "integer",
+            "title": "Players Active Week"
+          },
+          "players_new_day": {
+            "type": "integer",
+            "title": "Players New Day"
+          },
+          "players_new_week": {
+            "type": "integer",
+            "title": "Players New Week"
+          },
+          "balance_total": {
+            "type": "integer",
+            "title": "Balance Total"
+          },
+          "earned_total": {
+            "type": "integer",
+            "title": "Earned Total"
+          },
+          "spent_total": {
+            "type": "integer",
+            "title": "Spent Total"
+          },
+          "turnover_day_credits": {
+            "type": "integer",
+            "title": "Turnover Day Credits"
+          },
+          "turnover_day_debits": {
+            "type": "integer",
+            "title": "Turnover Day Debits"
+          },
+          "turnover_day_ops": {
+            "type": "integer",
+            "title": "Turnover Day Ops"
+          },
+          "events_day": {
+            "type": "integer",
+            "title": "Events Day"
+          },
+          "events_day_high": {
+            "type": "integer",
+            "title": "Events Day High"
+          },
+          "restricted_now": {
+            "type": "integer",
+            "title": "Restricted Now"
+          },
+          "suspicion_by_level": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Suspicion By Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "players_total",
+          "players_active_day",
+          "players_active_week",
+          "players_new_day",
+          "players_new_week",
+          "balance_total",
+          "earned_total",
+          "spent_total",
+          "turnover_day_credits",
+          "turnover_day_debits",
+          "turnover_day_ops",
+          "events_day",
+          "events_day_high",
+          "restricted_now",
+          "suspicion_by_level"
+        ],
+        "title": "AdminDashboardOut"
+      },
+      "AdminEventOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "tg_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tg Id"
+          },
+          "event_type": {
+            "type": "string",
+            "title": "Event Type"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "score": {
+            "type": "integer",
+            "title": "Score"
+          },
+          "total_score": {
+            "type": "integer",
+            "title": "Total Score"
+          },
+          "suspicion_level": {
+            "type": "string",
+            "title": "Suspicion Level"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "severity",
+          "score",
+          "total_score",
+          "suspicion_level",
+          "created_at"
+        ],
+        "title": "AdminEventOut"
+      },
+      "AdminEventPageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminEventOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AdminEventPageOut"
+      },
+      "AdminMeOut": {
+        "properties": {
+          "tg_id": {
+            "type": "integer",
+            "title": "Tg Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "via": {
+            "type": "string",
+            "title": "Via",
+            "description": "telegram — по initData, token — по ADMIN_TOKEN"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tg_id",
+          "via"
+        ],
+        "title": "AdminMeOut",
+        "description": "Кто вошёл в админ-панель."
+      },
+      "AdminPlayerDetailOut": {
+        "properties": {
+          "player": {
+            "$ref": "#/components/schemas/AdminPlayerOut"
+          },
+          "restriction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminRestrictionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTransactionOut"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player",
+          "transactions",
+          "events"
+        ],
+        "title": "AdminPlayerDetailOut"
+      },
+      "AdminPlayerListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminPlayerOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AdminPlayerListOut"
+      },
+      "AdminPlayerOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "tg_id": {
+            "type": "integer",
+            "title": "Tg Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "total_earned": {
+            "type": "integer",
+            "title": "Total Earned"
+          },
+          "total_spent": {
+            "type": "integer",
+            "title": "Total Spent"
+          },
+          "suspicion_score": {
+            "type": "integer",
+            "title": "Suspicion Score"
+          },
+          "suspicion_level": {
+            "type": "string",
+            "title": "Suspicion Level"
+          },
+          "is_restricted": {
+            "type": "boolean",
+            "title": "Is Restricted"
+          },
+          "restricted_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restricted Reason"
+          },
+          "tap_count": {
+            "type": "integer",
+            "title": "Tap Count"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "last_tap_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Tap At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tg_id",
+          "balance",
+          "total_earned",
+          "total_spent",
+          "suspicion_score",
+          "suspicion_level",
+          "is_restricted",
+          "tap_count",
+          "is_active",
+          "created_at"
+        ],
+        "title": "AdminPlayerOut"
+      },
+      "AdminResetScoreOut": {
+        "properties": {
+          "suspicion_score": {
+            "type": "integer",
+            "title": "Suspicion Score"
+          },
+          "suspicion_level": {
+            "type": "string",
+            "title": "Suspicion Level"
+          },
+          "audit_id": {
+            "type": "integer",
+            "title": "Audit Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "suspicion_score",
+          "suspicion_level",
+          "audit_id"
+        ],
+        "title": "AdminResetScoreOut"
+      },
+      "AdminResetScoreRequest": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "AdminResetScoreRequest"
+      },
+      "AdminRestrictOut": {
+        "properties": {
+          "restriction": {
+            "$ref": "#/components/schemas/AdminRestrictionOut"
+          },
+          "audit_id": {
+            "type": "integer",
+            "title": "Audit Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "restriction",
+          "audit_id"
+        ],
+        "title": "AdminRestrictOut"
+      },
+      "AdminRestrictRequest": {
+        "properties": {
+          "restrictionType": {
+            "type": "string",
+            "title": "Restrictiontype",
+            "description": "TAP_LIMIT | READ_ONLY | FULL_BAN"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 5,
+            "title": "Reason"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "restrictionType",
+          "reason"
+        ],
+        "title": "AdminRestrictRequest"
+      },
+      "AdminRestrictionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "user_id": {
+            "type": "integer",
+            "title": "User Id"
+          },
+          "restriction_type": {
+            "type": "string",
+            "title": "Restriction Type"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "lifted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifted At"
+          },
+          "lifted_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifted By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "restriction_type",
+          "reason",
+          "created_at"
+        ],
+        "title": "AdminRestrictionOut"
+      },
+      "AdminTransactionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "operation_type": {
+            "type": "string",
+            "title": "Operation Type"
+          },
+          "amount": {
+            "type": "integer",
+            "title": "Amount"
+          },
+          "balance_before": {
+            "type": "integer",
+            "title": "Balance Before"
+          },
+          "balance_after": {
+            "type": "integer",
+            "title": "Balance After"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "reference_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "operation_type",
+          "amount",
+          "balance_before",
+          "balance_after",
+          "source",
+          "created_at"
+        ],
+        "title": "AdminTransactionOut"
+      },
+      "AuthOut": {
+        "properties": {
+          "tokens": {
+            "$ref": "#/components/schemas/TokenPairOut"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserProfileOut"
+          },
+          "created": {
+            "type": "boolean",
+            "title": "Created",
+            "description": "True — аккаунт создан этим входом"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tokens",
+          "user",
+          "created"
+        ],
+        "title": "AuthOut"
+      },
+      "ComboClaimOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "reward": {
+            "type": "integer",
+            "title": "Reward"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "reward",
+          "balance"
+        ],
+        "title": "ComboClaimOut"
+      },
+      "ComboClaimRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "ComboClaimRequest"
+      },
+      "DailyClaimOut": {
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "title": "Amount"
+          },
+          "streak_day": {
+            "type": "integer",
+            "title": "Streak Day"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "reward_date": {
+            "type": "string",
+            "title": "Reward Date"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount",
+          "streak_day",
+          "balance",
+          "reward_date"
+        ],
+        "title": "DailyClaimOut"
+      },
+      "DailyStatusOut": {
+        "properties": {
+          "claimed_today": {
+            "type": "boolean",
+            "title": "Claimed Today"
+          },
+          "streak_day": {
+            "type": "integer",
+            "title": "Streak Day"
+          },
+          "next_streak_day": {
+            "type": "integer",
+            "title": "Next Streak Day"
+          },
+          "next_amount": {
+            "type": "integer",
+            "title": "Next Amount"
+          },
+          "last_reward_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reward Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "claimed_today",
+          "streak_day",
+          "next_streak_day",
+          "next_amount"
+        ],
+        "title": "DailyStatusOut"
+      },
+      "GameConfigOut": {
+        "properties": {
+          "dats_scale": {
+            "type": "integer",
+            "title": "Dats Scale"
+          },
+          "tap_batch_max": {
+            "type": "integer",
+            "title": "Tap Batch Max"
+          },
+          "tap_max_per_second": {
+            "type": "integer",
+            "title": "Tap Max Per Second"
+          },
+          "tap_burst": {
+            "type": "integer",
+            "title": "Tap Burst"
+          },
+          "tap_cooldown_ms": {
+            "type": "integer",
+            "title": "Tap Cooldown Ms"
+          },
+          "energy_restore_sec": {
+            "type": "integer",
+            "title": "Energy Restore Sec"
+          },
+          "passive_income_enabled": {
+            "type": "boolean",
+            "title": "Passive Income Enabled"
+          },
+          "daily_reward_base": {
+            "type": "integer",
+            "title": "Daily Reward Base"
+          },
+          "daily_reward_max_streak": {
+            "type": "integer",
+            "title": "Daily Reward Max Streak"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dats_scale",
+          "tap_batch_max",
+          "tap_max_per_second",
+          "tap_burst",
+          "tap_cooldown_ms",
+          "energy_restore_sec",
+          "passive_income_enabled",
+          "daily_reward_base",
+          "daily_reward_max_streak"
+        ],
+        "title": "GameConfigOut",
+        "description": "Настройки, необходимые клиенту для корректного поведения."
+      },
+      "GameStateOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserProfileOut"
+          },
+          "config": {
+            "$ref": "#/components/schemas/GameConfigOut"
+          },
+          "daily": {
+            "$ref": "#/components/schemas/DailyStatusOut"
+          },
+          "passive": {
+            "$ref": "#/components/schemas/PassiveInfoOut"
+          },
+          "play_blocked": {
+            "type": "boolean",
+            "title": "Play Blocked"
+          },
+          "block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "config",
+          "daily",
+          "passive",
+          "play_blocked"
+        ],
+        "title": "GameStateOut"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "app": {
+            "type": "string",
+            "title": "App"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "database": {
+            "type": "string",
+            "title": "Database"
+          },
+          "alembic_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alembic Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "app",
+          "version",
+          "database"
+        ],
+        "title": "HealthOut"
+      },
+      "MeOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserProfileOut"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionOut"
+            },
+            "type": "array",
+            "title": "Sessions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "sessions"
+        ],
+        "title": "MeOut"
+      },
+      "PassiveInfoOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "rate_per_minute": {
+            "type": "integer",
+            "title": "Rate Per Minute"
+          },
+          "pending_income": {
+            "type": "integer",
+            "title": "Pending Income"
+          },
+          "pending_seconds": {
+            "type": "number",
+            "title": "Pending Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "rate_per_minute",
+          "pending_income",
+          "pending_seconds"
+        ],
+        "title": "PassiveInfoOut"
+      },
+      "ReferralLinkOut": {
+        "properties": {
+          "linked": {
+            "type": "boolean",
+            "title": "Linked",
+            "default": true
+          },
+          "referrer_reward": {
+            "type": "integer",
+            "title": "Referrer Reward",
+            "description": "Фиксированный бонус пригласившего"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "referrer_reward"
+        ],
+        "title": "ReferralLinkOut"
+      },
+      "ReferralLinkRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "ReferralLinkRequest"
+      },
+      "ReferralOut": {
+        "properties": {
+          "referral_code": {
+            "type": "string",
+            "title": "Referral Code"
+          },
+          "referred_count": {
+            "type": "integer",
+            "title": "Referred Count"
+          },
+          "earned_total": {
+            "type": "integer",
+            "title": "Earned Total"
+          },
+          "bonus_fixed": {
+            "type": "integer",
+            "title": "Bonus Fixed"
+          },
+          "bonus_percent": {
+            "type": "number",
+            "title": "Bonus Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "referral_code",
+          "referred_count",
+          "earned_total",
+          "bonus_fixed",
+          "bonus_percent"
+        ],
+        "title": "ReferralOut"
+      },
+      "RefreshRequest": {
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Refreshtoken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refreshToken"
+        ],
+        "title": "RefreshRequest",
+        "description": "Обновление пары токенов."
+      },
+      "SessionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Used At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "last_used_at",
+          "expires_at"
+        ],
+        "title": "SessionOut"
+      },
+      "TapOut": {
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "title": "Batch Id"
+          },
+          "accepted_taps": {
+            "type": "integer",
+            "title": "Accepted Taps"
+          },
+          "requested_taps": {
+            "type": "integer",
+            "title": "Requested Taps"
+          },
+          "reward": {
+            "type": "integer",
+            "title": "Reward"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "energy": {
+            "type": "integer",
+            "title": "Energy"
+          },
+          "max_energy": {
+            "type": "integer",
+            "title": "Max Energy"
+          },
+          "tap_power": {
+            "type": "integer",
+            "title": "Tap Power"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          },
+          "clamped": {
+            "type": "boolean",
+            "title": "Clamped",
+            "default": false
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "success": {
+            "type": "boolean",
+            "title": "Success",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "batch_id",
+          "accepted_taps",
+          "requested_taps",
+          "reward",
+          "balance",
+          "energy",
+          "max_energy",
+          "tap_power",
+          "status"
+        ],
+        "title": "TapOut"
+      },
+      "TapRequest": {
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batchid"
+          },
+          "taps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Taps"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "clientTimestamp": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clienttimestamp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "batchId",
+          "taps"
+        ],
+        "title": "TapRequest",
+        "description": "Намерение нажать: сервер сам считает награду и расход энергии."
+      },
+      "TaskClaimOut": {
+        "properties": {
+          "task_code": {
+            "type": "string",
+            "title": "Task Code"
+          },
+          "reward": {
+            "type": "integer",
+            "title": "Reward"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "claims_count": {
+            "type": "integer",
+            "title": "Claims Count"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_code",
+          "reward",
+          "balance",
+          "claims_count"
+        ],
+        "title": "TaskClaimOut"
+      },
+      "TaskOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "task_type": {
+            "type": "string",
+            "title": "Task Type"
+          },
+          "condition_type": {
+            "type": "string",
+            "title": "Condition Type"
+          },
+          "progress": {
+            "type": "integer",
+            "title": "Progress"
+          },
+          "target": {
+            "type": "integer",
+            "title": "Target"
+          },
+          "percent": {
+            "type": "integer",
+            "title": "Percent"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "reward_amount": {
+            "type": "integer",
+            "title": "Reward Amount"
+          },
+          "claims_count": {
+            "type": "integer",
+            "title": "Claims Count"
+          },
+          "max_claims": {
+            "type": "integer",
+            "title": "Max Claims"
+          },
+          "claimable": {
+            "type": "boolean",
+            "title": "Claimable"
+          },
+          "resets_daily": {
+            "type": "boolean",
+            "title": "Resets Daily"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "title",
+          "description",
+          "icon",
+          "task_type",
+          "condition_type",
+          "progress",
+          "target",
+          "percent",
+          "completed",
+          "reward_amount",
+          "claims_count",
+          "max_claims",
+          "claimable",
+          "resets_daily"
+        ],
+        "title": "TaskOut"
+      },
+      "TelegramAuthRequest": {
+        "properties": {
+          "initData": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Initdata",
+            "description": "Строка initData из Telegram WebApp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "initData"
+        ],
+        "title": "TelegramAuthRequest",
+        "description": "Вход: подписанный `initData` Telegram Mini App."
+      },
+      "TokenPairOut": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In",
+            "description": "Жизнь access-токена, секунд"
+          },
+          "refresh_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Refresh Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "refresh_expires_at"
+        ],
+        "title": "TokenPairOut"
+      },
+      "UpgradeOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "next_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Level"
+          },
+          "next_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cost"
+          },
+          "max_level": {
+            "type": "integer",
+            "title": "Max Level"
+          },
+          "effect_type": {
+            "type": "string",
+            "title": "Effect Type"
+          },
+          "effect_value": {
+            "type": "integer",
+            "title": "Effect Value"
+          },
+          "can_afford": {
+            "type": "boolean",
+            "title": "Can Afford"
+          },
+          "is_maxed": {
+            "type": "boolean",
+            "title": "Is Maxed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "description",
+          "icon",
+          "level",
+          "max_level",
+          "effect_type",
+          "effect_value",
+          "can_afford",
+          "is_maxed"
+        ],
+        "title": "UpgradeOut"
+      },
+      "UpgradePurchaseOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "cost": {
+            "type": "integer",
+            "title": "Cost"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "tap_power": {
+            "type": "integer",
+            "title": "Tap Power"
+          },
+          "max_energy": {
+            "type": "integer",
+            "title": "Max Energy"
+          },
+          "passive_income_rate": {
+            "type": "integer",
+            "title": "Passive Income Rate"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "level",
+          "cost",
+          "balance",
+          "tap_power",
+          "max_energy",
+          "passive_income_rate"
+        ],
+        "title": "UpgradePurchaseOut"
+      },
+      "UserProfileOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "tg_id": {
+            "type": "integer",
+            "title": "Tg Id"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "language_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Code"
+          },
+          "referral_code": {
+            "type": "string",
+            "title": "Referral Code"
+          },
+          "balance": {
+            "type": "integer",
+            "title": "Balance"
+          },
+          "total_earned": {
+            "type": "integer",
+            "title": "Total Earned"
+          },
+          "total_spent": {
+            "type": "integer",
+            "title": "Total Spent"
+          },
+          "energy": {
+            "type": "integer",
+            "title": "Energy"
+          },
+          "max_energy": {
+            "type": "integer",
+            "title": "Max Energy"
+          },
+          "tap_power": {
+            "type": "integer",
+            "title": "Tap Power"
+          },
+          "passive_income_rate": {
+            "type": "integer",
+            "title": "Passive Income Rate"
+          },
+          "suspicion_level": {
+            "type": "string",
+            "title": "Suspicion Level"
+          },
+          "is_restricted": {
+            "type": "boolean",
+            "title": "Is Restricted"
+          },
+          "restricted_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restricted Reason"
+          },
+          "tap_count": {
+            "type": "integer",
+            "title": "Tap Count"
+          },
+          "login_days": {
+            "type": "integer",
+            "title": "Login Days"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "tg_id",
+          "referral_code",
+          "balance",
+          "total_earned",
+          "total_spent",
+          "energy",
+          "max_energy",
+          "tap_power",
+          "passive_income_rate",
+          "suspicion_level",
+          "is_restricted",
+          "tap_count",
+          "login_days",
+          "created_at"
+        ],
+        "title": "UserProfileOut"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

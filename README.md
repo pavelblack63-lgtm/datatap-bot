@@ -27,11 +27,18 @@ datatap-bot/
 │   │   ├── workers/      # воркеры: пассивный доход, античит, очистка
 │   │   └── main.py       # фабрика приложения (uvicorn app.main:app)
 │   ├── alembic/          # миграции
-│   └── tests/            # 324 теста, включая финансовые сценарии, API и бота
-├── frontend/         # React + TypeScript + Vite (Telegram Mini App)
-├── admin/            # Админ-панель
+│   └── tests/            # 349 теста, включая финансовые сценарии, API,
+│                         # админ-действия и бота
+├── frontend/         # Telegram Mini App: React 19 + TS + Vite,
+│   │                 # 5 экранов, тап-батчер с идемпотентными batchId,
+│   │                 # вход по initData → пара токенов, авто-refresh
+│   └── src/           # lib (api, tapBuffer, telegram, dats) / screens / stores
+├── admin/            # Админ-панель: вход по X-Admin-Token,
+│   │                 # Dashboard / Игроки / События / Аудит,
+│   │                 # adjust / restrict / lift / reset-score с аудитом
+│   └── src/           # lib (api, format, keys) / pages / queries
 ├── scripts/          # migrate, test, backup, restore, healthcheck, secrets
-└── docs/             # аудит, план, прогресс
+└── docs/             # аудит, план, прогресс, openapi.json
 ```
 
 ## Принципы
@@ -91,6 +98,36 @@ cd backend
 # health-check:  curl -s localhost:8000/health
 # OpenAPI:       http://localhost:8000/docs
 ```
+
+### 6. Запуск frontend (Telegram Mini App)
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173, прокси /api → 127.0.0.1:8000
+npm test           # vitest
+npm run build      # production-сборка в frontend/dist
+```
+
+Открывается внутри Telegram (нужен подписанный `initData`); для отладки
+вне Telegram — параметр `?initData=...` в URL.
+
+### 7. Запуск admin-панели
+
+```bash
+cd admin
+npm install
+npm run dev        # http://localhost:5174, прокси /api → 127.0.0.1:8000
+npm test
+npm run build
+```
+
+Вход — токен `ADMIN_TOKEN` из `.env` (сервер дополнительно требует
+непустой `ADMIN_IDS`); в панели: дашборд, игроки (карточка с
+корректировкой/ограничением/сбросом счёта), события античита, журнал
+аудита. Каждое действие требует причины от 5 символов; финансовые
+корректировки уходят с ключом идемпотентности — ретрай не приводит к
+двойному списанию.
 
 ## REST API
 
@@ -164,3 +201,7 @@ cd backend
 
 Этапы описаны в [`docs/PLAN.md`](docs/PLAN.md); текущий прогресс — в
 [`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+**Этапы 1–6 завершены**: аудит, Economy Engine, античит, Backend API с
+Telegram-auth, бот с воркерами, Admin API, Mini App и админ-панель.
+Остался Этап 7 — production-файлы (docker-compose, nginx, HTTPS).

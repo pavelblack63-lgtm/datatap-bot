@@ -26,8 +26,11 @@ secrets/
 venv/
 env/
 node_modules/
+*.tsbuildinfo
 frontend/dist/
 frontend/node_modules/
+admin/dist/
+admin/node_modules/
 
 # --- Логи и рантайм ---
 logs/

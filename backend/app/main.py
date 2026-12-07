@@ -22,7 +22,17 @@ from app.api.middleware import (
     BodyLimitMiddleware,
     RateLimitMiddleware,
 )
-from app.api.routers import auth, combo, daily, game, health, referral, tasks, upgrades
+from app.api.routers import (
+    admin,
+    auth,
+    combo,
+    daily,
+    game,
+    health,
+    referral,
+    tasks,
+    upgrades,
+)
 from app.bot import (
     Notifier,
     create_bot_stack,
@@ -188,6 +198,7 @@ def create_app() -> FastAPI:
     app.include_router(daily.router, prefix=prefix)
     app.include_router(combo.router, prefix=prefix)
     app.include_router(referral.router, prefix=prefix)
+    app.include_router(admin.router, prefix=prefix)
 
     # Порядок добавления: последний добавленный — внешний.
     # Внутри: лимит тела -> rate limit -> access log -> CORS.

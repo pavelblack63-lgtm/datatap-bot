@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # Пусто — генерируется случайный при старте и передаётся в set_webhook.
     BOT_WEBHOOK_SECRET: str = ""
     ADMIN_IDS: str = ""
+    # Статический токен админ-панели (заголовок X-Admin-Token): доступ
+    # из обычного браузера, где нет initData Telegram. Пусто — выключен.
+    ADMIN_TOKEN: str = ""
     # URL Telegram Mini App — кнопка «Играть» в боте. Пусто — кнопка скрыта.
     MINI_APP_URL: str = ""
 
@@ -189,6 +192,10 @@ class Settings(BaseSettings):
             raise ValueError("TAP_BATCH_MAX должен быть > 0")
         if self.REFRESH_TOKEN_SALT and self.REFRESH_TOKEN_SALT == self.SECRET_KEY:
             raise ValueError("REFRESH_TOKEN_SALT должен отличаться от SECRET_KEY")
+        if self.is_production and self.ADMIN_TOKEN and len(self.ADMIN_TOKEN) < 32:
+            raise ValueError(
+                "ADMIN_TOKEN должен содержать не менее 32 символов в production"
+            )
         return self
 
     # -------------------------------------------------------------- properties
