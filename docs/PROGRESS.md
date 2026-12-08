@@ -447,7 +447,8 @@ backup/restore/migrate/healthcheck, .env.example.
 
 - Токен бота в `.env.example` скомпрометирован — отзыв через BotFather
   (для владельца), в проде — новый `BOT_TOKEN`.
-- Push на GitHub: учётных данных нет, 7 коммитов локально (см. сессию).
+- ~~Push на GitHub~~ — выполнен 08.12.2026 (см. Этап 7): коммиты
+  Этапов 1–6 ушли в `origin/main` вместе с Этапом 7.
 
 ### Следующий шаг
 **Этап 7 — production**: docker-compose (dev/prod), nginx + HTTPS,
@@ -548,8 +549,9 @@ backup/restore/migrate/healthcheck, .env.example.
   сборка — на машине с рабочим Docker.
 - Токен бота в истории `.env.example` скомпрометирован — отзыв через
   BotFather (для владельца).
-- Push на GitHub: учётных данных нет, 8 коммитов локально.
 
 ### Следующий шаг
-Push всех 8 коммитов на GitHub (нужна аутентификация — спросить
-владельца) и первая сборка/запуск на целевой машине.
+**Push выполнен** (08.12.2026): 8 коммитов (Этапы 1–7) в `origin/main`.
+Осталось владельцу: первый запуск на целевой машине с рабочим Docker
+(`docker compose -f docker-compose.prod.yml up -d --build`), отзыв
+скомпрометированного `BOT_TOKEN` и запуск боевого TLS через certbot.
