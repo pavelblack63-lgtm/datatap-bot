@@ -1,57 +1,125 @@
-version: '3.8'
+# ============================================================
+# DataTap — production-окружение.
+#
+#   cp .env.example .env && scripts/generate_secrets.py   # заполнить
+#   scripts/tls_selfsigned.sh localhost                   # или свои сертификаты
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# Состав: postgres/redis — только внутренняя сеть (без host-портов),
+# migrate — одноразовый шаг миграций, backend — API+бот+воркеры,
+# frontend/admin — статика, nginx — единая точка входа (80/443).
+# ============================================================
+name: datatap
 
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgres:18-alpine
     environment:
-      POSTGRES_USER: ${DB_USER:-datatap}
-      POSTGRES_PASSWORD: ${DB_PASS:-secure_password}
-      POSTGRES_DB: ${DB_NAME:-datatap}
+      POSTGRES_USER: ${POSTGRES_USER:-datatap}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?заполните POSTGRES_PASSWORD в .env}
+      POSTGRES_DB: ${POSTGRES_DB:-datatap}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # Без ports: наружу БД не торчит — только внутренняя сеть compose.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-datatap}"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-datatap} -d $${POSTGRES_DB:-datatap}"]
+      interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    # Без ports: только внутренняя сеть.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
-  bot:
+  # Миграции — контролируемый шаг ДО старта backend:
+  # compose ждёт успешного завершения (service_completed_successfully).
+  migrate:
     build:
       context: .
       dockerfile: Dockerfile
     env_file:
       - .env
-    volumes:
-      - ./logs:/app/logs
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?заполните POSTGRES_PASSWORD в .env}
+      REDIS_ENABLED: "false"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?заполните POSTGRES_PASSWORD в .env}
+      REDIS_URL: redis://redis:6379/0
+      ENVIRONMENT: production
+    expose:
+      - "8000" # наружу не публикуется — только nginx
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # healthcheck — из Dockerfile (/health проверяет БД).
+
+  frontend:
+    build:
+      context: frontend
+      target: prod
+      args:
+        VITE_BASE: "/"
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: admin
+      target: prod
+      args:
+        VITE_BASE: "/admin/"
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
   nginx:
-    image: nginx:latest
+    image: nginx:1.27-alpine
     ports:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf
-      - ./ssl:/etc/nginx/ssl:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro # сертификаты: scripts/tls_selfsigned.sh или certbot
     depends_on:
-      - bot
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

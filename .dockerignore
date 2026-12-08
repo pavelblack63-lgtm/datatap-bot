@@ -1,0 +1,36 @@
+# Контекст сборки образов: лишнее не попадает в контейнер.
+.git
+.gitignore
+.venv
+venv
+env
+
+# Секреты и локальные данные — никогда в образ.
+.env
+.env.*
+!.env.example
+ssl/
+backups/
+logs/
+*.pem
+*.key
+
+# Python-мусор и тесты (тесты гоняются на хосте/CI, не в образе).
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.coverage
+backend/tests
+
+# Фронтенды: собираются ВНУТРИ образа, хостовые артефакты не нужны.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+
+# Прочее.
+docs/
+scripts/
+docker-compose*.yml
+nginx.conf
+README.md

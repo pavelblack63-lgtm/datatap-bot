@@ -25,7 +25,8 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 get_var() {
-    grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-
+    # Отсутствующая переменная — пустая строка, а не смерть под set -e.
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true
 }
 
 DB_USER="$(get_var POSTGRES_USER)"

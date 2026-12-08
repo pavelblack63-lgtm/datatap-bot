@@ -9,6 +9,8 @@
 | [`docs/CURRENT_STATE_AUDIT.md`](docs/CURRENT_STATE_AUDIT.md) | Аудит исходного состояния репозитория |
 | [`docs/PLAN.md`](docs/PLAN.md) | План по этапам и зафиксированные экономические параметры |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Ход работы: реализовано, исправлено, тесты, проблемы |
+| [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) | Обзор безопасности: модель угроз, меры, остаточные риски |
+| [`docs/openapi.json`](docs/openapi.json) | Контракт REST API (26 путей) |
 
 ## Структура
 
@@ -37,7 +39,11 @@ datatap-bot/
 │   │                 # Dashboard / Игроки / События / Аудит,
 │   │                 # adjust / restrict / lift / reset-score с аудитом
 │   └── src/           # lib (api, format, keys) / pages / queries
-├── scripts/          # migrate, test, backup, restore, healthcheck, secrets
+├── scripts/          # migrate, test, backup, restore, healthcheck, secrets, tls
+├── docker-compose.yml      # dev-окружение (postgres, redis, backend, Vite)
+├── docker-compose.prod.yml # prod: внутренняя сеть, migrate-шаг, nginx 80/443
+├── Dockerfile              # backend: uvicorn + бот + воркеры
+├── nginx.conf              # edge: / → Mini App, /admin/, /api/, webhook, TLS
 └── docs/             # аудит, план, прогресс, openapi.json
 ```
 
@@ -191,6 +197,41 @@ npm run build
 Каждый цикл независим: ошибка одной итерации логируется и не останавливает
 воркер; остановка приложения штатная (graceful stop).
 
+## Production (Docker)
+
+Состав окружений:
+
+| Файл | Назначение |
+|---|---|
+| `docker-compose.yml` | dev: postgres:18 + redis + backend (`--reload`) + Vite-серверы frontend (:5173) и admin (:5174), БД и Redis видны с хоста |
+| `docker-compose.prod.yml` | prod: postgres/redis только во внутренней сети, одноразовый сервис `migrate` (`alembic upgrade head`) до старта backend, статика клиентов, nginx (80/443) как единая точка входа |
+| `Dockerfile` | backend (uvicorn + бот + воркеры), healthcheck `/health` |
+| `frontend/Dockerfile`, `admin/Dockerfile` | multi-stage: deps → dev (Vite) / build (`npm run build`) → prod (статика за nginx) |
+| `nginx.conf` | edge-слой: `/` → Mini App, `/admin/` → панель, `/api/` → backend, `/webhook/telegram` → backend, HTTP → HTTPS, security-заголовки |
+
+Запуск production:
+
+```bash
+cp .env.example .env && python scripts/generate_secrets.py   # заполнить!
+scripts/tls_selfsigned.sh app.example.com                     # или свои сертификаты в ./ssl
+docker compose -f docker-compose.prod.yml up -d --build
+scripts/healthcheck.sh                                        # проверка БД/схемы/HTTP
+```
+
+Боевой TLS: `certbot --webroot -w ./certbot -d <домен>`, положить
+`fullchain.pem`/`privkey.pem` в `./ssl/` (каталог ACME смонтирован в nginx).
+
+Эксплуатация:
+
+```bash
+scripts/backup.sh                 # pg_dump + ретеншн BACKUP_KEEP_DAYS
+scripts/restore.sh <файл.dump>    # восстановление (перезапись БД!)
+scripts/migrate.sh                # миграции контролируемым процессом
+```
+
+В dev — `docker compose up` (секреты в `.env`), клиенты доступны на
+`:5173`/`:5174` с прокси `/api` в backend.
+
 ## Экономические константы
 
 Параметры экономики заданы в `backend/app/core/config.py` и зафиксированы в
@@ -202,6 +243,7 @@ npm run build
 Этапы описаны в [`docs/PLAN.md`](docs/PLAN.md); текущий прогресс — в
 [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
-**Этапы 1–6 завершены**: аудит, Economy Engine, античит, Backend API с
-Telegram-auth, бот с воркерами, Admin API, Mini App и админ-панель.
-Остался Этап 7 — production-файлы (docker-compose, nginx, HTTPS).
+**Этапы 1–7 завершены**: аудит, Economy Engine, античит, Backend API с
+Telegram-auth, бот с воркерами, Admin API, Mini App, админ-панель и
+production-окружение (Docker Compose dev/prod, nginx + TLS, скрипты
+эксплуатации).

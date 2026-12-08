@@ -452,3 +452,104 @@ backup/restore/migrate/healthcheck, .env.example.
 ### Следующий шаг
 **Этап 7 — production**: docker-compose (dev/prod), nginx + HTTPS,
 backup/restore/migrate/healthcheck, .env.example.
+
+---
+
+## Этап 7 — Production ✅
+
+### Реализовано
+
+- **Docker** (старые файлы под `src/`/poetry удалены):
+  - `backend/requirements.txt` (+`requirements-dev.txt`) — пины рабочего
+    окружения; `Dockerfile` — python:3.14-slim, непривилегированный
+    пользователь, `HEALTHCHECK` по `/health` (проверяет БД), точка входа
+    `uvicorn app.main:app`.
+  - `frontend/Dockerfile`, `admin/Dockerfile` — multi-stage: `deps`
+    (`npm ci`) → `dev` (Vite, host 0.0.0.0) → `build` (`npm run build`,
+    `VITE_BASE` для admin = `/admin/`) → `prod` (статика за nginx);
+    dev-стадия ставит зависимости при первом старте (named volume
+    перекрывает `node_modules`).
+  - `.dockerignore` — секреты, тесты, `node_modules`, docs/scripts не
+    попадают в контекст.
+- **Compose**:
+  - `docker-compose.yml` (dev): postgres:18 + redis (host-порты только в
+    dev) + backend (`--reload`, монтирование `app/`) + Vite-серверы
+    frontend (:5173)/admin (:5174) с прокси `/api` → `backend:8000`.
+  - `docker-compose.prod.yml`: postgres/redis **без host-портов** (внутренняя
+    сеть), одноразовый `migrate` (`alembic upgrade head`) — backend стартует
+    после `service_completed_successfully`, backend без публикации портов
+    (только nginx), nginx 80/443 с монтированием `./ssl`.
+- **nginx**: edge-конфиг `nginx.conf` — `/` → Mini App, `/admin/` → панель
+  (префикс срезается), `/api/` → backend, `/webhook/telegram` → backend,
+  `/health`, HTTP → 301 HTTPS, ACME webroot, security-заголовки, gzip,
+  лимит тела; статические конфиги `frontend/nginx.conf` и
+  `admin/nginx.conf` — SPA-fallback, immutable-кэш ассетов, `no-cache`
+  для index.html.
+- **TLS**: `scripts/tls_selfsigned.sh <домен>` — самоподписанный
+  сертификат в `./ssl` для первого запуска; боевой — certbot (webroot
+  `./certbot`, инструкция в README).
+- **Нагрузочный тест**: `scripts/loadtest.py` — вход N пользователей по
+  валидному `initData` (HMAC как у Telegram), конкурентные пакеты тапов
+  и чтение состояния, отчёт p50/p95/p99/RPS/статусов.
+- **Обзор безопасности**: `docs/SECURITY_REVIEW.md` — модель угроз из 12
+  пунктов (подделка initData, накрутка, ретраи/двойное списание, админ-
+  доступ, brute force, DoS телом, утечка секретов, перехват трафика,
+  webhook, сессии, XSS) с привязкой к коду + остаточные риски.
+- **README**: раздел «Production (Docker)» (состав, запуск, TLS,
+  эксплуатация), структура дополнена compose/Dockerfile/nginx.
+
+### Исправлено (Этап 7)
+
+- `scripts/backup.sh`/`restore.sh`: `get_var` для отсутствующих в `.env`
+  переменных (`BACKUP_DIR`, `BACKUP_KEEP_DAYS`) возвращал код 1 — под
+  `set -e` скрипт падал молча без вывода. Теперь опциональные переменные
+  дают пустую строку; `healthcheck.sh` упрочнён аналогично.
+- `frontend/nginx.conf`: `expires` + `add_header Cache-Control` давали
+  **два** заголовка `Cache-Control` — заменено на один
+  `public, max-age=2592000, immutable`.
+- `frontend/Dockerfile`: сломанный перенос `COPY . . \` с комментариями
+  внутри продолжения.
+
+### Проверки (гейты Этапа 7)
+
+- **Конфигурация**: `docker compose config` (dev и prod) — без ошибок;
+  YAML валиден; `bash -n` по всем `scripts/*.sh`; `nginx -t` для
+  edge-конфига и обоих статических конфигов — успешно.
+- **TLS**: `tls_selfsigned.sh localhost` — сертификат с SAN
+  (DNS:localhost, IP:127.0.0.1), права `600` на ключ.
+- **Скрипты вживую** против локальной БД: `backup.sh` → дамп 80K,
+  `restore.sh` → 18 таблиц, `migrate.sh` → head `4231eabc0d38`,
+  `healthcheck.sh` — PostgreSQL/Alembic OK (HTTP-проверка — по `HEALTH_URL`).
+- **Edge-роутинг вживую** (nginx поверх реального backend + статика
+  dist): **14 проверок ALL PASS** — 301 на HTTPS, index/SPA-fallback
+  (frontend и `/admin/`), `no-cache` индекса и один immutable-заголовок
+  ассета, `/health` → backend, API без токена → 401, admin API с токеном
+  → 200, webhook проксируется (JSON-ошибки backend), X-Frame-Options/
+  nosniff/Referrer-Policy.
+- **Нагрузка** (`loadtest.py`, 20 пользователей, 15 с):
+  | Конкурентность | Запросов | RPS | p50 | p95 | 5xx |
+  |---|---|---|---|---|---|
+  | 10 | 605 | 75 | 128 мс | 215 мс | 0 |
+  | 40 | 978 (15 с) | 63–65 | 564–590 мс | 878–938 мс | 0 |
+  Все ответы 200, отказов сервера нет. Потолок ~65–75 rps и рост
+  латентности пропорционально конкурентности объясняются квотой
+  окружения в **1 CPU** (`cpu.max=100000/100000`) при ~23% загрузки
+  процесса и простое соединений БД (`ClientRead`) — не кодом: базовая
+  последовательная латентность тапа 25 мс, состояния 12 мс.
+- **Инварианты этапа не нарушены**: `pytest` 349 passed, `ruff` чист,
+  `tsc -b`/сборки/тесты клиентов (16 + 17) чистые.
+
+### Известные проблемы
+
+- **Docker-сборка в этой среде недоступна**: демон есть, но `docker
+  build`/`pull` падают с `operation not permitted` (mount/unshare
+  запрещены песочницей) — валидация только синтаксическая
+  (`compose config`, `nginx -t`, ручной обзор Dockerfile). Первая
+  сборка — на машине с рабочим Docker.
+- Токен бота в истории `.env.example` скомпрометирован — отзыв через
+  BotFather (для владельца).
+- Push на GitHub: учётных данных нет, 8 коммитов локально.
+
+### Следующий шаг
+Push всех 8 коммитов на GitHub (нужна аутентификация — спросить
+владельца) и первая сборка/запуск на целевой машине.

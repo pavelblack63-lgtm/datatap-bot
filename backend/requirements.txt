@@ -1,0 +1,16 @@
+# Runtime-зависимости backend DataTap.
+# Пины соответствуют рабочему окружению (Python 3.14, этапы 1–7):
+# fastapi 0.165.1, sqlalchemy 2.1.10, aiogram 3.34.0, pydantic 2.14.4.
+# Транзитивные зависимости разрешает pip; dev-зависимости — в requirements-dev.txt.
+
+fastapi==0.165.1
+starlette==1.10.0
+uvicorn[standard]==0.55.0
+SQLAlchemy==2.1.10
+alembic==1.20.1
+asyncpg==0.32.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+aiogram==3.34.0
+redis==8.2.0
+hiredis==3.5.0

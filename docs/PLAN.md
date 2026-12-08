@@ -83,10 +83,10 @@
 - **Результат:** полноценная игра и инструменты управления.
 
 ### Этап 7 — Production
-- [ ] Docker Compose (dev/prod), health checks, внутренняя сеть БД
-- [ ] Nginx + HTTPS, миграции контролируемым процессом
-- [ ] `backup.sh`, `restore.sh`, `migrate.sh`, `healthcheck.sh`
-- [ ] Мониторинг, нагрузочные тесты, обзор безопасности
+- [x] Docker Compose (dev/prod), health checks, внутренняя сеть БД
+- [x] Nginx + HTTPS, миграции контролируемым процессом
+- [x] `backup.sh`, `restore.sh`, `migrate.sh`, `healthcheck.sh`
+- [x] Мониторинг, нагрузочные тесты, обзор безопасности
 - **Результат:** готовность к развёртыванию.
 
 ## Правила фиксации изменений

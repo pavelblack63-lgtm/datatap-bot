@@ -19,7 +19,9 @@ fi
 
 # Читаем только нужные переменные, не выполняя файл как скрипт.
 get_var() {
-    grep -E "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2-
+    # Опциональные переменные (BACKUP_DIR и т.п.) могут отсутствовать в .env:
+    # grep вернул бы 1 и set -e убил бы скрипт молча.
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true
 }
 
 DB_USER="$(get_var POSTGRES_USER)"
