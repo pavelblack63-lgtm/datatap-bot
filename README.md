@@ -10,6 +10,7 @@
 | [`docs/PLAN.md`](docs/PLAN.md) | План по этапам и зафиксированные экономические параметры |
 | [`docs/PROGRESS.md`](docs/PROGRESS.md) | Ход работы: реализовано, исправлено, тесты, проблемы |
 | [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md) | Обзор безопасности: модель угроз, меры, остаточные риски |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Деплой на сервер: TLS, запуск, бот/Mini App, бэкапы, чеклист |
 | [`docs/openapi.json`](docs/openapi.json) | Контракт REST API (26 путей) |
 
 ## Структура
@@ -217,6 +218,9 @@ scripts/tls_selfsigned.sh app.example.com                     # или свои 
 docker compose -f docker-compose.prod.yml up -d --build
 scripts/healthcheck.sh                                        # проверка БД/схемы/HTTP
 ```
+
+Подробный пошаговый чеклист (включая настройку бота/Mini App, бэкапы
+по cron и обновления) — [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 Боевой TLS: `certbot --webroot -w ./certbot -d <домен>`, положить
 `fullchain.pem`/`privkey.pem` в `./ssl/` (каталог ACME смонтирован в nginx).

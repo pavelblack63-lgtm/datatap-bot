@@ -113,6 +113,9 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./ssl:/etc/nginx/ssl:ro # сертификаты: scripts/tls_selfsigned.sh или certbot
+      # ACME HTTP-01: certbot на хосте пишет проверки в ./certbot,
+      # nginx отдаёт их по /.well-known/acme-challenge/ (см. nginx.conf).
+      - ./certbot:/var/www/certbot:ro
     depends_on:
       backend:
         condition: service_healthy

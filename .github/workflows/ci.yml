@@ -1,0 +1,113 @@
+# CI DataTap 2.0: на каждый push/PR в main —
+#   backend:  ruff + pytest (настоящий PostgreSQL, как в tests/conftest.py)
+#   frontend: tsc -b + vitest + production-сборка
+#   admin:    tsc -b + vitest + production-сборка
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: datatap
+          POSTGRES_PASSWORD: datatap_ci_pw
+          POSTGRES_DB: datatap_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U datatap -d datatap_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Тесты сами выставляют SECRET_KEY/ENABLE_BOT/REDIS_ENABLED (tests/conftest.py);
+      # здесь — только подключение к service-контейнеру PostgreSQL.
+      DATATAP_TEST_DB_URL: postgresql+asyncpg://datatap:datatap_ci_pw@127.0.0.1:5432/datatap_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - name: Установка зависимостей
+        run: pip install -r requirements-dev.txt
+
+      - name: Линт (ruff)
+        run: ruff check app tests
+
+      - name: Тесты (pytest)
+        run: python -m pytest
+
+  frontend:
+    name: frontend (tsc + vitest + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Типы (tsc -b)
+        run: npx tsc -b
+
+      - name: Тесты (vitest)
+        run: npm test
+
+      - name: Production-сборка
+        run: npm run build
+
+  admin:
+    name: admin (tsc + vitest + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin/package-lock.json
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Типы (tsc -b)
+        run: npx tsc -b
+
+      - name: Тесты (vitest)
+        run: npm test
+
+      - name: Production-сборка
+        run: npm run build
